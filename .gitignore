@@ -1,0 +1,10 @@
+# WeChat DevTools local personal config
+project.private.config.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+node_modules/

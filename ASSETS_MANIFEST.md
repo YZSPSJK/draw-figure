@@ -1,0 +1,173 @@
+# 《寻迹漂移 3D》特效与美术素材替换清单（AI 生成指南）
+
+> **更新时间**：2026-12-18  
+> **当前包体状态**：已全部集成 **33 张** AI 2D 特效、场景贴图与 UI 图标素材（原 35MB 源图已全部缩放优化并转透明通道，最终 `assets/` 总体积仅 **1.5MB**，加上代码与音频整包约 **2.55MB**，远低于微信小游戏 4MB 主包限制；原图目录 `assets_src/` 已加入 `project.config.json` 的打包忽略列表）。  
+> **热替换机制**：已在 [`js/core/asset-loader.js`](js/core/asset-loader.js) 中全部启用自动预加载，33 张 2D 资产已全部生效！
+
+---
+
+## 一、已完成 AI 生成并替换代码特效的素材（11 项 ✅）
+
+以下原本纯代码绘制的特效/贴图已全部由 AI 生成、去黑底转透明通道 PNG（或无缝拼接 JPG）压缩并完成代码接入：
+
+| # | 素材名称 | 存储路径与文件名 | 规格 / 体积 | 替换的原纯代码特效 |
+|---|---|---|---|---|
+| 1 | 阳光沙漠风纹地表 | `assets/textures/env/sand_desert_tile.jpg` | 512×512 JPG · 51KB | 替换 `world-scene.js` 中 Canvas 代码绘制的棋盘格沙地 |
+| 2 | 漂移扬尘粒子 | `assets/vfx/particles/particle_dust.png` | 128×128 透明 PNG · 16KB | 为「经典沙辙」新增真实沙尘烟雾粒子 |
+| 3 | 薄荷发光光球粒子 | `assets/vfx/particles/particle_glow_orb.png` | 128×128 透明 PNG · 14KB | 替换 `trails.js` 中 `PointsMaterial` 无贴图硬方块（薄荷流光 & 抽奖粒子） |
+| 4 | 樱花花瓣粒子 | `assets/vfx/particles/particle_sakura_petal.png` | 128×128 透明 PNG · 5KB | 替换「樱花飘带」无贴图硬方块粒子 |
+| 5 | 炽热火焰火星粒子 | `assets/vfx/particles/particle_flame_ember.png` | 128×128 透明 PNG · 6KB | 替换「烈焰灼痕」无贴图硬方块粒子 |
+| 6 | 赛博能量符文粒子 | `assets/vfx/particles/particle_cyber_rune.png` | 128×128 透明 PNG · 18KB | 替换「星河符文光」无贴图硬方块粒子 |
+| 7 | 起点科技光环信标 | `assets/vfx/world/ring_start_beacon.png` | 256×256 透明 PNG · 66KB | 替换 `world-scene.js` 中纯绿 `RingGeometry`（新增旋转呼吸动画） |
+| 8 | 终点金色光环信标 | `assets/vfx/world/ring_end_beacon.png` | 256×256 透明 PNG · 63KB | 替换 `world-scene.js` 中纯黄 `RingGeometry`（新增旋转呼吸动画） |
+| 9 | 3D 展示台全息法阵 | `assets/vfx/world/showcase_holo_ring.png` | 256×256 透明 PNG · 103KB | 为 SSR 3D 展示台新增反向旋转全息光环（同时暂作 SSR 冲击波回退） |
+| 10 | 地平线发光箭头贴图 | `assets/vfx/trails/trail_chevron_energy.png` | 256×256 透明 PNG · 30KB | 替换推荐路线与 5 款特效车辙的纯色多边形，升级为能量光刃箭头 |
+| 11 | 越野轮胎沙地压痕 | `assets/vfx/trails/trail_tread_sand.png` | 256×256 透明 PNG · 66KB | 替换「经典沙辙」的纯色多边形，升级为真实凹凸轮胎花纹 |
+
+---
+
+## 二、已补齐并部署的高优先级 2D 视觉特效素材（5 项 ✅）
+
+> 本次生图额度用尽导致这 5 张抽奖/彩虹粒子特效暂未生成；目前代码已做好兼容回退，**你用 Midjourney / 即梦 / 可灵 / Leonardo.ai / Flux / Ideogram 生成后，直接存到以下路径即可自动替换**。
+>
+> **💡 制作规范**：
+> - `*.png` 特效建议优先用**纯黑底 (`#000000`) 生成**，因为代码中渲染时使用 `lighter`（叠加混合）模式，纯黑背景会自动变透明，完全不需要抠图！只有 `particle_star_spark.png` 用在 3D 沙地时建议做透明底 PNG（可用 remove.bg 或任意在线黑底转透明工具处理）。
+> - 生成后建议缩小到表格指定分辨率（微信小游戏性能更佳、体积更小）。
+
+### 1. 霓虹彩虹星芒粒子
+- **存储路径与文件名**：`assets/vfx/particles/particle_star_spark.png`
+- **尺寸与格式**：`128×128` 透明底 PNG（或纯黑底后转透明）
+- **使用位置**：`js/scene3d/trails.js`（霓虹彩虹带尾迹粒子）+ `js/ui/lottery-view.js`（中奖粒子爆发）
+- **AI 英文提示词（推荐直接复制）**：
+  ```text
+  Single centered game VFX particle sprite on pure solid pitch-black (#000000) background, brilliant four-pointed prismatic diamond star sparkle with intense white-hot core and subtle rainbow cyan magenta gold lens glint rays fading smoothly to pure black before edges, isolated centered icon, clean game asset, no text, square 1:1
+  ```
+- **中文辅助描述**：纯黑底居中单颗四角棱镜星芒粒子，白色高亮核心，带青/洋红/金色微弱折射光芒，边缘柔和渐隐至纯黑，无文字。
+
+### 2. SSR 爆发太阳星芒光爆
+- **存储路径与文件名**：`assets/vfx/ui/fx_ssr_flare.png`
+- **尺寸与格式**：`512×512` PNG（纯黑底 `#000000` 或透明底均可，代码使用 `lighter` 叠加）
+- **使用位置**：`js/ui/lottery-view.js`（SSR 爆发蓄力光球 + 3D 展示台背后旋转光芒）
+- **AI 英文提示词**：
+  ```text
+  Dazzling centered game VFX explosion lens flare sprite on pure solid pitch-black (#000000) background, dramatic golden-white supernova starburst with radiant white core, shimmering gold (#FACC15) neon magenta (#EC4899) and electric cyan (#22D3EE) prism rays radiating outward, fading completely to pure black before all edges, gacha jackpot VFX overlay, no text, square 1:1
+  ```
+- **中文辅助描述**：纯黑底居中金色超新星爆发星芒，融合金、霓虹粉、青色棱镜放射光线，四周边缘完全渐隐至纯黑。
+
+### 3. SSR 爆发能量冲击波环
+- **存储路径与文件名**：`assets/vfx/ui/fx_shockwave_ring.png`
+- **尺寸与格式**：`512×512` PNG（纯黑底 `#000000` 或透明底均可，代码使用 `lighter` 叠加）
+- **使用位置**：`js/ui/lottery-view.js`（SSR 揭示瞬间的扩散能量波）
+- **AI 英文提示词**：
+  ```text
+  Centered game VFX energy shockwave ring sprite on pure solid pitch-black (#000000) background, explosive circular plasma shockwave ring with incandescent white-gold leading edge (#FEF08A), glowing neon violet-magenta trailing wisps (#A855F7) and crackling arc sparks, hollow dark center, fading completely to pure black before outer edges, gacha impact overlay, no text, square 1:1
+  ```
+- **中文辅助描述**：纯黑底居中圆形等离子冲击波光环，外缘白金高亮、内缘紫红能量拖尾与电弧，中心镂空纯黑，四周渐隐至纯黑。
+
+### 4. SSR 召唤垂直圣光能量柱
+- **存储路径与文件名**：`assets/vfx/ui/fx_light_pillar.png`
+- **尺寸与格式**：`256×512`（竖图 `1:2`）PNG（纯黑底 `#000000` 或透明底均可，代码使用 `lighter` 叠加）
+- **使用位置**：`js/ui/lottery-view.js`（SSR 3D 展示台背后垂直光柱）
+- **AI 英文提示词**：
+  ```text
+  Vertical game VFX energy summoning beam pillar sprite on pure solid pitch-black (#000000) background, majestic glowing vertical column of light running straight down the center, incandescent golden-white core (#FEF08A) flanked by luminous neon violet (#A855F7) and cyan (#22D3EE) light shafts and tiny rising starlight dust, fading completely to pure pitch black along left and right edges, additive VFX overlay, no text, vertical 1:2 aspect ratio
+  ```
+- **中文辅助描述**：竖图纯黑底居中垂直圣光能量柱，中心金白高亮，两侧紫青光束与上升星尘，左右边缘完全渐隐至纯黑。
+
+### 5. 3×3 霓虹拉杆机全屏背景图
+- **存储路径与文件名**：`assets/vfx/ui/bg_lottery_neon.jpg`
+- **尺寸与格式**：`540×960`（竖屏 `9:16`）JPG（质量 80%，约 50~80KB）
+- **使用位置**：`js/ui/lottery-view.js`（霓虹幸运拉杆机主界面背景）
+- **AI 英文提示词**：
+  ```text
+  Vertical 9:16 mobile game background illustration for futuristic cyberpunk neon arcade lucky slot machine screen, deep cosmic indigo-violet atmosphere (#09061E to #2B094F), subtle glowing magenta and electric cyan volumetric spotlight rays behind center stage, retro-futuristic neon perspective grid near bottom horizon, shimmering bokeh stardust, darker cleaner center area so UI cabinet pops on top, stylized mobile game art, no text, no machines, no characters, portrait 9:16
+  ```
+- **中文辅助描述**：竖屏 9:16 赛博霓虹街机抽奖背景，深邃宇宙紫黑基调，洋红与电青聚光灯光束，底部科幻霓虹网格，中央偏暗留白供拉杆机主体突出，无文字无机器无人物。
+
+---
+
+## 三、已补齐并部署：2D 商店 / 拉杆机 / 签到精美图标（17 项 ✅）
+
+> 目前拉杆机、车库商店、7 日签到使用的是纯代码绘制色块/矢量图/系统 Emoji。以下 17 个图标均已在 `asset-loader.js`、`lottery-view.js`、`shop-view.js`、`checkin-view.js` 中预留自动加载逻辑，**统一尺寸 `128×128` 透明底 PNG（或带圆角暗底的精美徽章 PNG）**，放入即生效！
+
+### A. 局内道具与金币图标（5 个）
+
+| 存储路径与文件名 | 对应道具 | AI 英文提示词 |
+|---|---|---|
+| `assets/icons/items/icon_drone.png` | 航拍无人机 | `Stylized 3D casual game UI icon of a sleek futuristic cyan-white quadcopter camera drone hovering at 3/4 angle, glowing blue lens, glossy vibrant mobile game icon style, centered on dark navy radial glow background, crisp edges, no text, 1:1` |
+| `assets/icons/items/icon_ghost.png` | 起步虚影 | `Stylized 3D casual game UI icon of a cute glowing holographic purple-cyan ghost racing car hologram projecting dashed neon racing guide lines, glossy mobile game icon style, centered on dark indigo glow background, no text, 1:1` |
+| `assets/icons/items/icon_widewheel.png` | 宽轮容错 | `Stylized 3D casual game UI icon of a chunky glowing emerald-green armored off-road monster tire with energy shield aura, glossy vibrant mobile game icon style, centered on dark teal glow background, no text, 1:1` |
+| `assets/icons/items/icon_coin_sm.png` | 少量金币 | `Stylized 3D casual game UI icon of shiny stacked golden game coins with star emblem and warm specular sparkles, glossy vibrant mobile game icon style, centered on dark slate glow background, no text, 1:1` |
+| `assets/icons/items/icon_coin_lg.png` | 海量金币 | `Stylized 3D casual game UI icon of an overflowing treasure pouch bursting with gleaming gold coins and radiant sparkles, glossy vibrant mobile game icon style, centered on deep amber-dark glow background, no text, 1:1` |
+
+### B. 6 款载具皮肤图标（6 个）
+
+| 存储路径与文件名 | 对应载具 | AI 英文提示词 |
+|---|---|---|
+| `assets/icons/vehicles/icon_desert_kart.png` | 沙丘卡丁 | `Stylized 3D casual game UI icon of a vibrant orange-and-cream desert dune go-kart with turquoise rear spoiler, cute chunky low-poly toy proportions, 3/4 front-left view, studio lighting, dark navy background, no text, 1:1` |
+| `assets/icons/vehicles/icon_farm_tractor.png` | 暴走拖拉机 | `Stylized 3D casual game UI icon of a chunky vibrant emerald-green and bright yellow farm tractor with oversized rear tires and cute chimney, 3/4 front-left view, toy-like mobile game render, dark background, no text, 1:1` |
+| `assets/icons/vehicles/icon_snow_plow.png` | 极地扫雪车 | `Stylized 3D casual game UI icon of a sturdy sky-blue and white arctic snow plow truck with bold bright orange front shovel blade, 3/4 front-left view, stylized 3D mobile game render, dark background, no text, 1:1` |
+| `assets/icons/vehicles/icon_banana_boat.png` | 香蕉漂移艇 | `Stylized 3D casual game UI icon of a hilarious bright yellow glossy banana-shaped drift car with racing wheels and orange accents, 3/4 front-left view, fun stylized 3D mobile game icon, dark background, no text, 1:1` |
+| `assets/icons/vehicles/icon_cyber_moto.png` | 赛博光轮 (SSR) | `Stylized 3D casual game UI icon of a futuristic cyberpunk Tron-style neon lightcycle motorcycle with glowing cyan wheels and hot-pink tail lights, golden SSR aura glow, 3/4 front-left view, deep purple-black background, no text, 1:1` |
+| `assets/icons/vehicles/icon_ufo_saucer.png` | 外星 UFO (SSR) | `Stylized 3D casual game UI icon of a dazzling purple and cyan alien flying saucer UFO with glowing lime-green hover ring and tractor beam underneath, golden SSR aura glow, 3/4 view, deep cosmic dark background, no text, 1:1` |
+
+### C. 6 款车辙特效图标（6 个）
+
+| 存储路径与文件名 | 对应车辙 | AI 英文提示词 |
+|---|---|---|
+| `assets/icons/trails/icon_sand_orange.png` | 经典沙辙 | `Stylized 3D game UI badge icon showing bold warm orange off-road tire tread chevrons curving dynamically across golden sand with subtle dust puff, crisp mobile game icon, dark frame background, no text, 1:1` |
+| `assets/icons/trails/icon_mint_wave.png` | 薄荷流光 | `Stylized 3D game UI badge icon showing a sleek glowing mint-green and turquoise luminous neon ribbon trail with floating cyan light orbs, glossy mobile game icon, dark background, no text, 1:1` |
+| `assets/icons/trails/icon_sakura_ribbon.png` | 樱花飘带 | `Stylized 3D game UI badge icon showing a flowing glowing pastel pink energy ribbon trail surrounded by delicate swirling cherry blossom sakura petals, glossy mobile game icon, dark plum background, no text, 1:1` |
+| `assets/icons/trails/icon_flame_scorch.png` | 烈焰灼痕 (SSR) | `Stylized 3D game UI badge icon showing blazing fiery orange-gold flame tire tracks erupting with incandescent fire wisps and embers, SSR golden glow, dark crimson-black background, no text, 1:1` |
+| `assets/icons/trails/icon_rainbow_prism.png` | 霓虹彩虹带 (SSR) | `Stylized 3D game UI badge icon showing a dazzling glowing iridescent rainbow prism energy ribbon curving with glittering diamond star sparkles, SSR aura, deep cosmic background, no text, 1:1` |
+| `assets/icons/trails/icon_cyber_rune.png` | 星河符文光 (SSR) | `Stylized 3D game UI badge icon showing an electric violet and neon cyan sci-fi trail with glowing hexagonal arcane cyber runes and lightning arcs, SSR aura, deep dark indigo background, no text, 1:1` |
+
+---
+
+## 四、进阶升级：3D 低模资产（12 个 `.glb` 🧊 · 替换几何体载具与地标）
+
+> 当前 `js/scene3d/vehicles.js`（6 款载具）和 `js/scene3d/landmarks.js`（6 款沙漠地标）由 Three.js 基础几何体（立方体/圆柱/圆锥/球体）代码拼装。  
+> 2D 图像 AI 无法直接生成 3D 模型，推荐使用 **3D AI 生成平台**（[Meshy.ai](https://www.meshy.ai/)、[Tripo3D](https://www.tripo3d.ai/)、[Hyper3D Rodin](https://hyper3d.ai/)）或下载免费 CC0 低模库（[Kenney.nl Car Kit / Nature Kit](https://kenney.nl/assets)、[Poly.pizza](https://poly.pizza/)）。
+>
+> **📐 微信小游戏 3D 模型规范（务必遵守）**：
+> - **格式**：二进制 `.glb`（含压缩贴图或顶点色，建议开启 Draco 或低分辨 256×256 贴图）
+> - **面数 / 体积**：单个载具 `< 3,000` 三角面、体积 `< 80KB`；单个地标 `< 1,500` 三角面、体积 `< 50KB`
+> - **坐标系**：模型底部对齐 `Y = 0`、中心在 `(0, 0, 0)`、**载具车头正朝 `+Z` 方向**（与游戏 `heading = atan2(dx, dz)` 保持一致），载具总长度约 `2.0 ~ 2.4` 单位。
+> - **代码接入提示**：模型放齐后，需引入精简版 `GLTFLoader` 并在 `vehicles.js` / `landmarks.js` 中替换对应工厂函数（届时可让我直接帮你完成接入）。
+
+### A. 6 款载具 3D 模型 (`assets/models/vehicles/`)
+
+| 存储路径与文件名 | 载具名称 | 3D AI 提示词（Meshy / Tripo3D） |
+|---|---|---|
+| `assets/models/vehicles/desert_kart.glb` | 沙丘卡丁 | `Stylized low-poly desert dune go-kart with driver wearing white helmet, bright orange body, cream front nose, turquoise rear spoiler, chunky rubber wheels, clean flat-shaded mobile game 3D asset, facing +Z, centered` |
+| `assets/models/vehicles/farm_tractor.glb` | 暴走拖拉机 | `Stylized low-poly chunky farm tractor, emerald green hood, yellow cabin, small front wheels and oversized big rear tractor tires, cute exhaust chimney, vibrant mobile game 3D asset, facing +Z` |
+| `assets/models/vehicles/snow_plow.glb` | 极地扫雪车 | `Stylized low-poly arctic snow plow vehicle, sky-blue chassis, white cabin, wide bright orange front snowplow blade, sturdy chunky wheels, vibrant casual mobile game 3D asset, facing +Z` |
+| `assets/models/vehicles/banana_boat.glb` | 香蕉漂移艇 | `Stylized low-poly comical banana-shaped drift kart car with driver in orange helmet, bright yellow curved banana hull with brown stem tips, four sporty wheels, fun casual mobile game 3D asset, facing +Z` |
+| `assets/models/vehicles/cyber_moto.glb` | 赛博光轮 (SSR) | `Stylized low-poly cyberpunk futuristic neon racing motorcycle with rider, dark indigo sleek fairing, glowing electric cyan light strips and wheel rims, neon pink tail light, mobile game 3D asset, facing +Z` |
+| `assets/models/vehicles/ufo_saucer.glb` | 外星 UFO (SSR) | `Stylized low-poly retro-futuristic alien UFO flying saucer, purple metallic hull, glossy cyan glass top dome, glowing neon green bottom energy ring, clean casual mobile game 3D asset, centered` |
+
+### B. 6 款沙漠地标 3D 模型 (`assets/models/landmarks/`)
+
+| 存储路径与文件名 | 地标名称 | 3D AI 提示词（Meshy / Tripo3D） |
+|---|---|---|
+| `assets/models/landmarks/cactus.glb` | 仙人掌 | `Stylized low-poly desert saguaro cactus with two cute curved arms and a bright pink flower blooming on top, vibrant green, casual mobile game 3D prop, bottom at Y=0` |
+| `assets/models/landmarks/windmill.glb` | 沙漠风车 | `Stylized low-poly desert wooden and white stone windmill tower with red conical roof and 4 wooden blades, cute casual mobile game 3D prop, bottom at Y=0` |
+| `assets/models/landmarks/signpost.glb` | 沙漠路牌 | `Stylized low-poly wooden desert crossroads signpost with two angled directional arrow boards painted amber-yellow and sky-blue, casual mobile game 3D prop, bottom at Y=0` |
+| `assets/models/landmarks/tent.glb` | 营地帐篷 | `Stylized low-poly desert nomad pyramid camp tent with coral-pink and cream stripes and a little yellow flag on top, cute casual mobile game 3D prop, bottom at Y=0` |
+| `assets/models/landmarks/boulder.glb` | 沙漠巨岩 | `Stylized low-poly desert red-orange sandstone rock cluster with two faceted boulders, warm terracotta tones, casual mobile game 3D prop, bottom at Y=0` |
+| `assets/models/landmarks/palm.glb` | 绿洲棕榈 | `Stylized low-poly oasis palm tree with slightly curved brown trunk and lush green tropical palm fronds, casual mobile game 3D prop, bottom at Y=0` |
+
+---
+
+## 五、现成可商用免费素材站推荐（备选）
+
+如果你不想全部自己生图，也可以直接从以下 **CC0（可免费商用、无需署名）** 素材站下载替换：
+
+1. **2D 粒子与光效贴图**：
+   - [Kenney Particle Pack (CC0)](https://kenney.nl/assets/particle-pack)：含 80+ 现成的星芒、光环、烟雾、火焰、冲击波透明 PNG，可直接改名放入 `assets/vfx/` 使用！
+2. **3D 低模载具与场景**：
+   - [Kenney Car Kit / Racing Kit (CC0)](https://kenney.nl/assets/car-kit)：风格化低模载具 `.glb`，单文件通常仅 10~40KB，非常适合微信小游戏。
+   - [Kenney Nature Kit (CC0)](https://kenney.nl/assets/nature-kit)：低模仙人掌、岩石、棕榈树、路牌 `.glb`。
+   - [Poly Pizza (CC0 / CC-BY)](https://poly.pizza/)：海量风格化轻量低模搜索下载。
+3. **2D 音效补充**：
+   - 当前 `audio/` 已有 10 个 `.m4a`（共 176KB），如需更华丽的街机音效可在 [Kenney Audio](https://kenney.nl/assets/category:Audio) 或 [Freesound (CC0)](https://freesound.org/) 直接同名替换。

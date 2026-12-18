@@ -1,34 +1,26 @@
-# 示例游戏
+# 《寻迹漂移 3D》微信小游戏
 
-示例相关说明查阅[新手教程](https://developers.weixin.qq.com/minigame/dev/guide/develop/start.html)
+竖屏 3D 空间记忆 + **逆时针**盲开绘线休闲微信小游戏（原生微信小游戏工程 + Three.js 轻量架构，主包约 `1.05MB`）。
 
-## 源码目录介绍
+## 微信开发者工具运行与发版步骤
 
-```
-├── audio                                      // 音频资源
-├── images                                     // 图片资源
-├── js
-│   ├── base
-│   │   ├── animatoin.js                       // 帧动画的简易实现
-│   │   ├── pool.js                            // 对象池的简易实现
-│   │   └── sprite.js                          // 游戏基本元素精灵类
-│   ├── libs
-│   │   └── tinyemitter.js                     // 事件监听和触发
-│   ├── npc
-│   │   └── enemy.js                           // 敌机类
-│   ├── player
-│   │   ├── bullet.js                          // 子弹类
-│   │   └── index.js                           // 玩家类
-│   ├── runtime
-│   │   ├── background.js                      // 背景类
-│   │   ├── gameinfo.js                        // 用于展示分数和结算界面
-│   │   └── music.js                           // 全局音效管理器
-│   ├── databus.js                             // 管控游戏状态
-│   ├── main.js                                // 游戏入口主函数
-│   └── render.js                              // 基础渲染信息
-├── .eslintrc.js                               // 代码规范
-├── game.js                                    // 游戏逻辑主入口
-├── game.json                                  // 游戏运行时配置
-├── project.config.json                        // 项目配置
-└── project.private.config.json                // 项目个人配置
-```
+1. **本地调试**：使用**微信开发者工具**选择「小游戏」导入本目录（无需 `npm install` 或构建 npm，已内嵌 `Three.js r152` 及微信适配层），确认详情中勾选 `ES6 转 ES5`。
+2. **填入正式配置（提审前必做）**：
+   - 在 `project.config.json` 中确认你的正式微信小游戏 `appid`；
+   - 在 `js/config/release-config.js` 的 `adUnitIds` 中填入审核通过后的流量主 `rewardedVideo` / `interstitial` 广告位 ID（开发态未填时自动启用 2.2 秒模拟态，正式版环境会自动关闭模拟态并优雅提示）。
+3. **提审合规内置能力**：
+   - 首次启动《用户隐私保护指引》弹窗；
+   - 首页绿色 `8+` 适龄提示徽章（点击可展开完整说明）与完整版《健康游戏忠告》；
+   - 设置面板（音乐/音效/震动开关、玩法说明、隐私与适龄入口）；
+   - 微信前后台生命周期（`wx.onShow` / `wx.onHide` / 音频打断自动静音恢复）、安全区与胶囊自动避让、系统分享菜单（`shareAppMessage` / `shareTimeline`）及关卡切换 WebGL 显存自动释放。
+
+## 目录结构
+
+- `game.js` / `game.json`：小游戏入口与竖屏配置
+- `js/libs/`：`Three.js r152` 与微信安全区/画布适配层
+- `js/config/`：核心参数、发布合规配置（`release-config.js`）、20 关逆时针平滑曲线（`levels.js`）、分层资产与 3×3 奖池配置（`assets-catalog.js`）
+- `js/core/`：本地存档、双向容差 F1 评分、多通道音频与震动管理、微信广告封装、分享菜单与幽灵轨迹编码
+- `js/scene3d/`：无限沙地 3D 世界（含显存释放与 3D 旋转展示台）、6 款程序化载具、6 款原创沙漠地标、动态 3D 车辙与粒子
+- `js/gameplay/`：垂线向量增量划屏转向控制器、5 阶段关卡状态机与随机体验特效掉落
+- `js/ui/`：首页（常驻 3×3 霓虹拉杆机入口）、20 关选关、局内双区 HUD、互斥单入口广告结算页、3×3 霓虹拉杆机与 SSR 炸裂演出、分层商店、7 日签到、隐私/适龄/设置合规弹窗
+- `audio/`：10 个轻量 `.m4a` 音轨（总计 `176KB`，可直接替换同路径正式音频）

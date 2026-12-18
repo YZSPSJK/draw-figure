@@ -1,0 +1,615 @@
+import THREE from '../libs/three';
+import { weappEnv } from '../libs/weapp-three-adapter';
+import { VIEWPORT } from '../config/game-config';
+import { assetLoader } from '../core/asset-loader';
+import { createVehicleMesh } from './vehicles';
+import { createLandmark } from './landmarks';
+import { HorizonGuideTrack, DynamicTrailRibbon } from './trails';
+
+function disposeObjectTree(obj) {
+  if (!obj) return;
+  obj.traverse((node) => {
+    if (node.geometry && typeof node.geometry.dispose === 'function') {
+      node.geometry.dispose();
+    }
+    if (node.material) {
+      if (Array.isArray(node.material)) {
+        for (const m of node.material) {
+          if (m && typeof m.dispose === 'function') m.dispose();
+        }
+      } else if (typeof node.material.dispose === 'function') {
+        node.material.dispose();
+      }
+    }
+  });
+}
+
+function createSandTexture() {
+  const c = typeof wx !== 'undefined' && wx.createCanvas
+    ? wx.createCanvas()
+    : (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+  if (!c) return null;
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  // Warm sunlit desert checkerboard tiles (low contrast so groundTilt breaks alignment subtly)
+  ctx.fillStyle = '#EED4A6';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#E6C690';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(128, 128, 128, 128);
+
+  // Subtle sand grain dots
+  ctx.fillStyle = 'rgba(180, 130, 70, 0.16)';
+  for (let i = 0; i < 160; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 137) % 256;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(150, 150);
+  return tex;
+}
+
+export class WorldScene {
+  constructor() {
+    const { canvas, screenWidth, screenHeight, pixelRatio } = weappEnv;
+    this.screenWidth = screenWidth;
+    this.screenHeight = screenHeight;
+    this.pixelRatio = pixelRatio;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: true,
+    });
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(screenWidth, screenHeight, false);
+    this.renderer.autoClear = false;
+
+    // 1. Main 3D Desert World Scene
+    this.scene = new THREE.Scene();
+    this.skyColor = new THREE.Color('#F5DEB3');
+    this.scene.background = this.skyColor;
+    this.fog = new THREE.Fog('#F5DEB3', 420, 640);
+    this.scene.fog = this.fog;
+
+    this.topViewportHeight = screenHeight;
+    this.camera = new THREE.PerspectiveCamera(52, screenWidth / screenHeight, 0.2, 680);
+
+    // Lighting
+    const hemi = new THREE.HemisphereLight('#FFFBEB', '#D97706', 0.95);
+    this.scene.add(hemi);
+    const sun = new THREE.DirectionalLight('#FFF7ED', 0.9);
+    sun.position.set(22, 42, 18);
+    this.scene.add(sun);
+
+    // Infinite open sandy desert ground (AI seamless desert sand texture with procedural fallback)
+    const fallbackSandTex = createSandTexture();
+    const groundGeo = new THREE.PlaneGeometry(900, 900);
+    const groundMat = new THREE.MeshLambertMaterial({
+      color: '#F3D9A8',
+      map: fallbackSandTex || null,
+    });
+    assetLoader.getTexture('env_sand', {
+      repeatX: 90,
+      repeatY: 90,
+      onReady: (tex) => {
+        groundMat.map = tex;
+        groundMat.color.set('#FFFFFF');
+        groundMat.needsUpdate = true;
+      },
+    });
+    this.ground = new THREE.Mesh(groundGeo, groundMat);
+    this.ground.rotation.x = -Math.PI / 2;
+    this.scene.add(this.ground);
+
+    // Dynamic world containers
+    this.levelGroup = new THREE.Group();
+    this.scene.add(this.levelGroup);
+
+    this.landmarkUpdaters = [];
+    this.targetRibbon = null;
+    this.ghostRibbon = null;
+    this.startRing = null;
+    this.endRing = null;
+
+    this.playerTrail = new DynamicTrailRibbon('sand_orange');
+    this.scene.add(this.playerTrail.group);
+
+    this.vehicleMesh = null;
+    this.currentVehicleId = null;
+
+    // 2. Live 3D Showcase Scene (for Home backdrop / SSR Lucky Draw turntable / Shop preview)
+    this.showcaseScene = new THREE.Scene();
+    this.showcaseScene.background = new THREE.Color('#0B0B1E');
+    this.showcaseCamera = new THREE.PerspectiveCamera(44, screenWidth / screenHeight, 0.1, 80);
+    this.showcaseCamera.position.set(0, 2.8, 6.0);
+    this.showcaseCamera.lookAt(0, 0.8, 0);
+
+    const scHemi = new THREE.HemisphereLight('#E0E7FF', '#4C1D95', 1.1);
+    const scKey = new THREE.DirectionalLight('#FFD700', 1.25);
+    scKey.position.set(4, 7, 5);
+    const scRim = new THREE.PointLight('#22D3EE', 2.2, 16);
+    scRim.position.set(-4, 3, -3);
+    this.showcaseScene.add(scHemi, scKey, scRim);
+
+    this.showcasePedestal = new THREE.Group();
+    const disc = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.1, 2.35, 0.25, 32),
+      new THREE.MeshLambertMaterial({ color: '#1E1B4B', emissive: '#312E81', emissiveIntensity: 0.45 })
+    );
+    disc.position.y = -0.14;
+    const neonEdge = new THREE.Mesh(
+      new THREE.TorusGeometry(2.18, 0.06, 8, 40),
+      new THREE.MeshBasicMaterial({ color: '#FACC15' })
+    );
+    neonEdge.rotation.x = Math.PI / 2;
+    this.showcasePedestal.add(disc, neonEdge);
+
+    // Holographic turntable ring decal floating above showcase pedestal
+    const holoGeo = new THREE.PlaneGeometry(5.6, 5.6);
+    holoGeo.rotateX(-Math.PI / 2);
+    const holoMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.showcaseHoloRing = new THREE.Mesh(holoGeo, holoMat);
+    this.showcaseHoloRing.position.y = 0.03;
+    const holoTex = assetLoader.getTexture('world_showcase_holo', {
+      onReady: (tex) => {
+        holoMat.map = tex;
+        holoMat.needsUpdate = true;
+        if (this.showcaseHoloRing) this.showcaseHoloRing.visible = true;
+      },
+    });
+    holoMat.map = holoTex || null;
+    this.showcaseHoloRing.visible = Boolean(holoTex);
+    this.showcaseScene.add(this.showcaseHoloRing);
+    this.showcaseScene.add(this.showcasePedestal);
+
+    this.showcaseTarget = null;
+    this.showcaseTrailRing = null;
+
+    // 3. Fullscreen 2D UI Overlay Quad (composited over WebGL)
+    this.uiScene = new THREE.Scene();
+    this.uiCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+    this.uiQuad = null;
+    this.uiTexture = null;
+
+    // Smooth camera working vectors
+    this.camPos = new THREE.Vector3(0, 48, 4);
+    this.camLook = new THREE.Vector3(0, 0, 0);
+    this.homeOrbitAngle = 0;
+  }
+
+  attachUICanvas(uiCanvas) {
+    this.uiTexture = new THREE.CanvasTexture(uiCanvas);
+    this.uiTexture.minFilter = THREE.LinearFilter;
+    this.uiTexture.magFilter = THREE.LinearFilter;
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.uiTexture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const geo = new THREE.PlaneGeometry(2, 2);
+    this.uiQuad = new THREE.Mesh(geo, mat);
+    this.uiScene.add(this.uiQuad);
+  }
+
+  markUIDirty() {
+    if (this.uiTexture) {
+      this.uiTexture.needsUpdate = true;
+    }
+  }
+
+  setVehicle(vehicleId) {
+    if (this.currentVehicleId === vehicleId && this.vehicleMesh) return;
+    if (this.vehicleMesh) {
+      this.scene.remove(this.vehicleMesh);
+      disposeObjectTree(this.vehicleMesh);
+    }
+    this.currentVehicleId = vehicleId;
+    this.vehicleMesh = createVehicleMesh(vehicleId);
+    this.scene.add(this.vehicleMesh);
+  }
+
+  setShowcaseItem(kind, id) {
+    if (this.showcaseTarget) {
+      this.showcasePedestal.remove(this.showcaseTarget);
+      disposeObjectTree(this.showcaseTarget);
+      this.showcaseTarget = null;
+    }
+    if (this.showcaseTrailRing) {
+      this.showcasePedestal.remove(this.showcaseTrailRing.group);
+      disposeObjectTree(this.showcaseTrailRing.group);
+      this.showcaseTrailRing = null;
+    }
+    if (kind === 'vehicle') {
+      this.showcaseTarget = createVehicleMesh(id);
+      this.showcaseTarget.scale.set(1.15, 1.15, 1.15);
+      this.showcasePedestal.add(this.showcaseTarget);
+    } else if (kind === 'trail') {
+      // Show default kart orbiting with glowing preview trail ring
+      this.showcaseTarget = createVehicleMesh('desert_kart');
+      this.showcaseTarget.scale.set(0.85, 0.85, 0.85);
+      this.showcasePedestal.add(this.showcaseTarget);
+
+      const trailRibbon = new DynamicTrailRibbon(id, 0.44);
+      trailRibbon.stride = 0.62;
+      trailRibbon.blockLength = 0.38;
+      for (let i = 0; i < 16; i++) {
+        const a = -(i / 16) * Math.PI * 2;
+        const px = Math.cos(a) * 1.65;
+        const pz = Math.sin(a) * 1.65;
+        const tangentHeading = Math.atan2(Math.sin(a), -Math.cos(a));
+        trailRibbon.pushPoint(px, pz, i * 0.05, tangentHeading, true);
+      }
+      trailRibbon.rebuildVertices(2.5, false, true);
+      this.showcaseTrailRing = trailRibbon;
+      this.showcasePedestal.add(trailRibbon.group);
+    }
+  }
+
+  loadLevel(level, { vehicleId, trailId, wideWheel = false, ghostPoints = null }) {
+    // Clear and dispose old level meshes to prevent WebGL memory leaks across sessions
+    while (this.levelGroup.children.length > 0) {
+      const child = this.levelGroup.children[0];
+      this.levelGroup.remove(child);
+      disposeObjectTree(child);
+    }
+    this.landmarkUpdaters = [];
+
+    // Ground checkerboard misalignment (groundTilt)
+    this.ground.rotation.z = ((level.difficulty.groundTilt || 0) * Math.PI) / 180;
+
+    // Target standard curve (Forza Horizon 5 style spaced directional chevron track)
+    this.targetRibbon = new HorizonGuideTrack(level.points, {
+      stride: 1.62,
+      width: 1.65,
+      blockLength: 1.02,
+      y: 0.09,
+      opacity: 0.96,
+    });
+    this.levelGroup.add(this.targetRibbon.mesh);
+
+    // Optional friend ghost trajectory (spaced translucent magenta chevrons)
+    if (ghostPoints && ghostPoints.length >= 2) {
+      this.ghostRibbon = new HorizonGuideTrack(ghostPoints, {
+        stride: 1.65,
+        width: 1.0,
+        blockLength: 0.78,
+        y: 0.11,
+        opacity: 0.65,
+        fixedColor: '#E879F9',
+      });
+      this.levelGroup.add(this.ghostRibbon.mesh);
+    } else {
+      this.ghostRibbon = null;
+    }
+
+    // Green 6 o'clock start beacon decal (textured sci-fi ring with smooth spin & pulse)
+    const startGeo = new THREE.PlaneGeometry(4.4, 4.4);
+    startGeo.rotateX(-Math.PI / 2);
+    const startMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      alphaTest: 0.02,
+      depthWrite: false,
+    });
+    const startMesh = new THREE.Mesh(startGeo, startMat);
+    startMesh.position.set(level.startPoint.x, 0.16, level.startPoint.z);
+    startMesh.renderOrder = 5;
+    const startTex = assetLoader.getTexture('world_start_beacon', {
+      onReady: (tex) => {
+        startMat.map = tex;
+        startMat.needsUpdate = true;
+        startMesh.visible = true;
+      },
+    });
+    startMat.map = startTex || null;
+    startMesh.visible = Boolean(startTex);
+    this.startRing = startMesh;
+    this.levelGroup.add(this.startRing);
+
+    // Golden end beacon decal for open curves
+    if (!level.closed) {
+      const endGeo = new THREE.PlaneGeometry(4.2, 4.2);
+      endGeo.rotateX(-Math.PI / 2);
+      const endMat = new THREE.MeshBasicMaterial({
+        color: '#FFFFFF',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.96,
+        alphaTest: 0.02,
+        depthWrite: false,
+      });
+      const endMesh = new THREE.Mesh(endGeo, endMat);
+      endMesh.position.set(level.endPoint.x, 0.16, level.endPoint.z);
+      endMesh.renderOrder = 5;
+      const endTex = assetLoader.getTexture('world_end_beacon', {
+        onReady: (tex) => {
+          endMat.map = tex;
+          endMat.needsUpdate = true;
+          endMesh.visible = true;
+        },
+      });
+      endMat.map = endTex || null;
+      endMesh.visible = Boolean(endTex);
+      this.endRing = endMesh;
+      this.levelGroup.add(this.endRing);
+    } else {
+      this.endRing = null;
+    }
+
+    // Desert landmarks
+    for (const lm of level.landmarksPool) {
+      const built = createLandmark(lm);
+      this.levelGroup.add(built.mesh);
+      if (built.update) this.landmarkUpdaters.push(built.update);
+    }
+
+    // Vehicle & player trail
+    this.setVehicle(vehicleId);
+    this.vehicleMesh.position.set(level.startPoint.x, 0, level.startPoint.z);
+    this.vehicleMesh.rotation.set(0, level.startHeading, 0);
+
+    const trailWidth = wideWheel ? 1.26 : 1.04;
+    this.playerTrail.setTrailStyle(trailId, trailWidth);
+    this.playerTrail.reset();
+    this.playerTrail.pushPoint(level.startPoint.x, level.startPoint.z, 0, level.startHeading, true);
+
+    // Snap camera to top-down overview
+    this.setCameraTopDown(level, 1);
+    this.setFogOpen();
+  }
+
+  getTopDownPose(level) {
+    let maxX = 12;
+    let maxZ = 12;
+    for (const p of level.points) {
+      if (Math.abs(p.x) > maxX) maxX = Math.abs(p.x);
+      if (Math.abs(p.z) > maxZ) maxZ = Math.abs(p.z);
+    }
+    const aspect = this.screenWidth / Math.max(1, this.screenHeight);
+    const vTan = Math.tan((this.camera.fov * Math.PI) / 360);
+    const hTan = vTan * aspect;
+    // Ensure entire track fits cleanly in fullscreen portrait width & height with room for top/bottom floating UI
+    const hNeedX = (maxX * 1.38) / Math.max(0.22, hTan);
+    const hNeedZ = (maxZ * 1.75) / Math.max(0.35, vTan);
+    const height = Math.max(46, hNeedX, hNeedZ);
+    return {
+      pos: new THREE.Vector3(0, height, height * 0.04), // ~88° overhead
+      look: new THREE.Vector3(0, 0, 1.8), // Slightly shift track up so bottom floating card never covers 6 o'clock start
+    };
+  }
+
+  getResultTopDownPose(level, playerPoints = []) {
+    // Fit BOTH preset curve AND the player's actual drifted-out trail, always wider than initial preview
+    const previewPose = this.getTopDownPose(level);
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (const p of level.points) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    for (const p of playerPoints) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+
+    const cx = Number.isFinite(minX) ? (minX + maxX) * 0.5 : 0;
+    const cz = Number.isFinite(minZ) ? (minZ + maxZ) * 0.5 : 0;
+    const halfW = Math.max(14, (maxX - minX) * 0.5);
+    const halfH = Math.max(14, (maxZ - minZ) * 0.5);
+
+    const aspect = this.screenWidth / Math.max(1, this.screenHeight);
+    const vTan = Math.tan((this.camera.fov * Math.PI) / 360);
+    const hTan = vTan * aspect;
+
+    // Generous outer framing margin + guaranteed >= 1.38x wider than initial preview
+    const hNeedX = (halfW * 1.48) / Math.max(0.22, hTan);
+    const hNeedZ = (halfH * 1.95) / Math.max(0.35, vTan);
+    const height = Math.min(360, Math.max(previewPose.pos.y * 1.38, hNeedX, hNeedZ));
+
+    return {
+      pos: new THREE.Vector3(cx, height, cz + height * 0.04),
+      look: new THREE.Vector3(cx, 0, cz + height * 0.045), // Keep trajectories cleanly above bottom result card
+    };
+  }
+
+  setCameraResultTopDown(level, playerPoints = []) {
+    const pose = this.getResultTopDownPose(level, playerPoints);
+    this.camPos.copy(pose.pos);
+    this.camLook.copy(pose.look);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  getChasePose(carPos, heading) {
+    // 45° rear-left chase angle behind vehicle, with vehicle core centered in the middle of the screen
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    // Vehicle left vector in XZ plane (when facing +Z, left is +X)
+    const lx = Math.cos(heading);
+    const lz = -Math.sin(heading);
+
+    const diag = Math.SQRT1_2; // cos(45°) = sin(45°)
+    const radialDist = 10.6;
+    const height = 6.8;
+
+    // Camera direction from car: rear-left 45° = (-forward + left) * diag
+    const offsetX = (-fx + lx) * diag * radialDist;
+    const offsetZ = (-fz + lz) * diag * radialDist;
+
+    return {
+      pos: new THREE.Vector3(carPos.x + offsetX, height, carPos.z + offsetZ),
+      // Look directly at vehicle core so the player stays centered on screen (never pushed down low)
+      look: new THREE.Vector3(carPos.x, 0.7, carPos.z),
+    };
+  }
+
+  setCameraTopDown(level, alpha = 1) {
+    const pose = this.getTopDownPose(level);
+    if (alpha >= 1) {
+      this.camPos.copy(pose.pos);
+      this.camLook.copy(pose.look);
+    } else {
+      this.camPos.lerp(pose.pos, alpha);
+      this.camLook.lerp(pose.look, alpha);
+    }
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  setCameraInterpolated(fromPose, toPose, t) {
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    this.camPos.lerpVectors(fromPose.pos, toPose.pos, ease);
+    this.camLook.lerpVectors(fromPose.look, toPose.look, ease);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  setCameraChase(carPos, heading) {
+    const pose = this.getChasePose(carPos, heading);
+    this.camPos.copy(pose.pos);
+    this.camLook.copy(pose.look);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  setFogOpen() {
+    this.fog.near = 420;
+    this.fog.far = 640;
+  }
+
+  setFogLerp(targetNear, targetFar, t) {
+    this.fog.near = THREE.MathUtils.lerp(420, targetNear, t);
+    this.fog.far = THREE.MathUtils.lerp(640, targetFar, t);
+  }
+
+  setTargetVisibleOpacity(opacity) {
+    if (!this.targetRibbon) return;
+    this.targetRibbon.setVisibleOpacity(opacity);
+  }
+
+  updateWorld(dt, nowSec, { carPos, heading, speed, steerVisual, trailFadeMode, revealAllTrail }) {
+    for (const fn of this.landmarkUpdaters) fn(dt);
+    if (this.startRing) {
+      this.startRing.rotation.y += dt * 0.65;
+      const pulse = 1 + 0.06 * Math.sin(nowSec * 3.8);
+      this.startRing.scale.set(pulse, 1, pulse);
+    }
+    if (this.endRing) {
+      this.endRing.rotation.y -= dt * 0.85;
+      const pulse = 1 + 0.07 * Math.sin(nowSec * 4.4);
+      this.endRing.scale.set(pulse, 1, pulse);
+    }
+    if (this.targetRibbon) {
+      this.targetRibbon.update(nowSec);
+    }
+    if (this.vehicleMesh && carPos) {
+      this.vehicleMesh.position.x = carPos.x;
+      this.vehicleMesh.position.z = carPos.z;
+      this.vehicleMesh.rotation.y = heading;
+      if (this.vehicleMesh.userData.updateAnim) {
+        this.vehicleMesh.userData.updateAnim(dt, speed, steerVisual);
+      }
+      // Keep ground centered under car so desert feels genuinely infinite
+      this.ground.position.x = Math.round(carPos.x / 6) * 6;
+      this.ground.position.z = Math.round(carPos.z / 6) * 6;
+    }
+    this.playerTrail.updateSparks(dt);
+    this.playerTrail.rebuildVertices(nowSec, trailFadeMode, revealAllTrail);
+  }
+
+  updateHomeBackdrop(dt) {
+    this.homeOrbitAngle += dt * 0.28;
+    const r = 24;
+    this.camera.aspect = this.screenWidth / this.screenHeight;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(Math.cos(this.homeOrbitAngle) * r, 15, Math.sin(this.homeOrbitAngle) * r);
+    this.camera.lookAt(0, 0.5, 0);
+    this.setFogOpen();
+    if (this.targetRibbon) {
+      this.targetRibbon.update(this.homeOrbitAngle * 3.5);
+    }
+    if (this.startRing) {
+      this.startRing.rotation.y += dt * 0.65;
+    }
+    if (this.endRing) {
+      this.endRing.rotation.y -= dt * 0.85;
+    }
+    for (const fn of this.landmarkUpdaters) fn(dt);
+    if (this.vehicleMesh && this.vehicleMesh.userData.updateAnim) {
+      this.vehicleMesh.userData.updateAnim(dt, 4.5, 0.2);
+    }
+  }
+
+  updateShowcase(dt, nowSec) {
+    this.showcasePedestal.rotation.y += dt * 1.15;
+    if (this.showcaseHoloRing) {
+      this.showcaseHoloRing.visible = Boolean(this.showcaseHoloRing.material.map);
+      this.showcaseHoloRing.rotation.y -= dt * 0.75;
+    }
+    if (this.showcaseTarget && this.showcaseTarget.userData.updateAnim) {
+      this.showcaseTarget.userData.updateAnim(dt, 5.5, 0);
+    }
+    if (this.showcaseTrailRing) {
+      this.showcaseTrailRing.rebuildVertices(nowSec, false, true);
+    }
+  }
+
+  render({ mode = 'GAME', shakeX = 0, shakeY = 0 }) {
+    const w = this.screenWidth;
+    const h = this.screenHeight;
+
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.setClearColor(mode === 'SHOWCASE' ? '#0B0B1E' : '#111827', 1);
+    this.renderer.clear(true, true, true);
+
+    if (mode === 'GAME') {
+      // Fullscreen 100% 3D viewport (no reserved bottom control bar)
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setViewport(shakeX, shakeY, w, h);
+      this.renderer.render(this.scene, this.camera);
+    } else if (mode === 'HOME') {
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.render(this.scene, this.camera);
+    } else if (mode === 'SHOWCASE') {
+      this.showcaseCamera.aspect = w / h;
+      this.showcaseCamera.updateProjectionMatrix();
+      this.renderer.setViewport(shakeX, shakeY, w, h);
+      this.renderer.render(this.showcaseScene, this.showcaseCamera);
+    }
+
+    // Composite fullscreen 2D UI layer cleanly on top
+    if (this.uiQuad) {
+      this.renderer.clearDepth();
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.render(this.uiScene, this.uiCamera);
+    }
+  }
+}

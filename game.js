@@ -1,3 +1,5 @@
-import Main from './js/main';
+import './js/libs/weapp-three-adapter';
+import { GameApp } from './js/app';
 
-new Main();
+// eslint-disable-next-line no-new
+new GameApp();

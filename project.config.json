@@ -26,8 +26,8 @@
   },
   "compileType": "game",
   "libVersion": "latest",
-  "appid": "wx6151b0c5c9fea088",
-  "projectname": "quickstart",
+  "appid": "wx303446a5520bcf54",
+  "projectname": "draw-figure",
   "condition": {
     "search": {
       "current": -1,
@@ -48,7 +48,13 @@
   },
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      { "type": "folder", "value": "assets_src" },
+      { "type": "glob", "value": "assets_src/**" },
+      { "type": "folder", "value": "asserts" },
+      { "type": "glob", "value": "asserts/**" },
+      { "type": "suffix", "value": ".md" }
+    ],
     "include": []
   },
   "isGameTourist": false,

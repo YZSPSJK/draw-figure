@@ -1,0 +1,290 @@
+import { ECONOMY_CONFIG } from '../config/game-config';
+
+const STORAGE_KEY = 'blind_drift_3d_save_v1';
+
+function getTodayKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function createDefaultState() {
+  return {
+    coins: ECONOMY_CONFIG.INITIAL_COINS,
+    unlockedLevel: 1,
+    bestScores: {},
+    bestStars: {},
+    ownedVehicles: ['desert_kart'],
+    ownedTrails: ['sand_orange'],
+    equippedVehicle: 'desert_kart',
+    equippedTrail: 'sand_orange',
+    items: {
+      drone: 2,
+      ghostGuide: 1,
+      wideWheel: 1,
+    },
+    trialTrails: {}, // { trailId: remainingUses }
+    activeTrialTrailId: null,
+    checkin: {
+      claimedDays: [], // 1..7
+      lastClaimDate: '',
+      cycleStartDate: getTodayKey(),
+    },
+    daily: {
+      date: getTodayKey(),
+      freeDrawsUsed: 0,
+      coinDrawsUsed: 0,
+      videoDrawsUsed: 0,
+    },
+    settings: {
+      bgmOn: true,
+      sfxOn: true,
+      vibrateOn: true,
+    },
+    privacyAccepted: false,
+    stats: {
+      gamesPlayed: 0,
+      totalDraws: 0,
+      firstLaunchTs: Date.now(),
+    },
+  };
+}
+
+let memoryFallback = null;
+
+function readRaw() {
+  try {
+    if (typeof wx !== 'undefined' && wx.getStorageSync) {
+      const raw = wx.getStorageSync(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    }
+  } catch (e) {
+    console.warn('Storage read failed:', e);
+  }
+  return memoryFallback;
+}
+
+function writeRaw(data) {
+  memoryFallback = data;
+  try {
+    if (typeof wx !== 'undefined' && wx.setStorageSync) {
+      wx.setStorageSync(STORAGE_KEY, JSON.stringify(data));
+    }
+  } catch (e) {
+    console.warn('Storage write failed:', e);
+  }
+}
+
+class StorageManager {
+  constructor() {
+    this.state = this.load();
+    this.ensureDailyReset();
+  }
+
+  load() {
+    const def = createDefaultState();
+    const saved = readRaw();
+    if (!saved || typeof saved !== 'object') {
+      writeRaw(def);
+      return def;
+    }
+    return {
+      ...def,
+      ...saved,
+      items: { ...def.items, ...(saved.items || {}) },
+      trialTrails: { ...(saved.trialTrails || {}) },
+      checkin: { ...def.checkin, ...(saved.checkin || {}) },
+      daily: { ...def.daily, ...(saved.daily || {}) },
+      settings: { ...def.settings, ...(saved.settings || {}) },
+      stats: { ...def.stats, ...(saved.stats || {}) },
+    };
+  }
+
+  save() {
+    writeRaw(this.state);
+  }
+
+  ensureDailyReset() {
+    const today = getTodayKey();
+    if (this.state.daily.date !== today) {
+      this.state.daily = {
+        date: today,
+        freeDrawsUsed: 0,
+        coinDrawsUsed: 0,
+        videoDrawsUsed: 0,
+      };
+      if (this.state.checkin.claimedDays.length >= 7 && this.state.checkin.lastClaimDate !== today) {
+        this.state.checkin.claimedDays = [];
+        this.state.checkin.cycleStartDate = today;
+      }
+      this.save();
+    }
+  }
+
+  getFreeDrawsRemaining() {
+    this.ensureDailyReset();
+    return Math.max(0, ECONOMY_CONFIG.DAILY_FREE_DRAWS - this.state.daily.freeDrawsUsed);
+  }
+
+  getCoinDrawsRemaining() {
+    this.ensureDailyReset();
+    return Math.max(0, ECONOMY_CONFIG.DAILY_COIN_DRAW_LIMIT - this.state.daily.coinDrawsUsed);
+  }
+
+  getVideoDrawsRemaining() {
+    this.ensureDailyReset();
+    return Math.max(0, ECONOMY_CONFIG.DAILY_VIDEO_DRAW_LIMIT - this.state.daily.videoDrawsUsed);
+  }
+
+  addCoins(amount) {
+    this.state.coins = Math.max(0, this.state.coins + Math.round(amount));
+    this.save();
+    return this.state.coins;
+  }
+
+  spendCoins(amount) {
+    if (this.state.coins < amount) return false;
+    this.state.coins -= amount;
+    this.save();
+    return true;
+  }
+
+  addItem(itemId, amount = 1) {
+    this.state.items[itemId] = (this.state.items[itemId] || 0) + amount;
+    this.save();
+  }
+
+  consumeItem(itemId) {
+    if ((this.state.items[itemId] || 0) <= 0) return false;
+    this.state.items[itemId] -= 1;
+    this.save();
+    return true;
+  }
+
+  addTrialTrail(trailId, uses = 1, activate = true) {
+    this.state.trialTrails[trailId] = (this.state.trialTrails[trailId] || 0) + uses;
+    if (activate) {
+      this.state.activeTrialTrailId = trailId;
+    }
+    this.save();
+  }
+
+  getEffectiveTrailId() {
+    const active = this.state.activeTrialTrailId;
+    if (active && (this.state.trialTrails[active] || 0) > 0) {
+      return { trailId: active, isTrial: true, remaining: this.state.trialTrails[active] };
+    }
+    return { trailId: this.state.equippedTrail, isTrial: false, remaining: 0 };
+  }
+
+  consumeActiveTrialIfAny() {
+    const active = this.state.activeTrialTrailId;
+    if (!active || (this.state.trialTrails[active] || 0) <= 0) {
+      this.state.activeTrialTrailId = null;
+      return null;
+    }
+    this.state.trialTrails[active] -= 1;
+    const remaining = this.state.trialTrails[active];
+    if (remaining <= 0) {
+      delete this.state.trialTrails[active];
+      this.state.activeTrialTrailId = null;
+    }
+    this.save();
+    return { trailId: active, remaining };
+  }
+
+  unlockVehicle(vehicleId) {
+    if (this.state.ownedVehicles.includes(vehicleId)) return false;
+    this.state.ownedVehicles.push(vehicleId);
+    this.save();
+    return true;
+  }
+
+  unlockTrail(trailId) {
+    if (this.state.ownedTrails.includes(trailId)) return false;
+    this.state.ownedTrails.push(trailId);
+    this.save();
+    return true;
+  }
+
+  equipVehicle(vehicleId) {
+    if (!this.state.ownedVehicles.includes(vehicleId)) return false;
+    this.state.equippedVehicle = vehicleId;
+    this.save();
+    return true;
+  }
+
+  equipTrail(trailId) {
+    if (this.state.ownedTrails.includes(trailId)) {
+      this.state.equippedTrail = trailId;
+      this.state.activeTrialTrailId = null;
+      this.save();
+      return true;
+    }
+    if ((this.state.trialTrails[trailId] || 0) > 0) {
+      this.state.activeTrialTrailId = trailId;
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  recordLevelResult(levelId, score, stars, passed) {
+    const prevBest = this.state.bestScores[levelId] || 0;
+    const prevStars = this.state.bestStars[levelId] || 0;
+    const isFirstClear = passed && prevStars === 0;
+    if (score > prevBest) this.state.bestScores[levelId] = score;
+    if (stars > prevStars) this.state.bestStars[levelId] = stars;
+    if (passed && levelId >= this.state.unlockedLevel && levelId < 20) {
+      this.state.unlockedLevel = levelId + 1;
+    }
+    this.state.stats.gamesPlayed += 1;
+    this.save();
+    return { isFirstClear, isNewBest: score > prevBest };
+  }
+
+  canClaimCheckinToday() {
+    this.ensureDailyReset();
+    const today = getTodayKey();
+    return this.state.checkin.lastClaimDate !== today && this.state.checkin.claimedDays.length < 7;
+  }
+
+  getNextCheckinDay() {
+    this.ensureDailyReset();
+    return Math.min(7, this.state.checkin.claimedDays.length + 1);
+  }
+
+  markCheckinClaimed(day, isMakeup = false) {
+    if (!this.state.checkin.claimedDays.includes(day)) {
+      this.state.checkin.claimedDays.push(day);
+    }
+    if (!isMakeup) {
+      this.state.checkin.lastClaimDate = getTodayKey();
+    }
+    this.save();
+  }
+
+  recordDrawUsage(mode) {
+    this.ensureDailyReset();
+    if (mode === 'free') this.state.daily.freeDrawsUsed += 1;
+    if (mode === 'coin') this.state.daily.coinDrawsUsed += 1;
+    if (mode === 'video') this.state.daily.videoDrawsUsed += 1;
+    this.state.stats.totalDraws += 1;
+    this.save();
+  }
+
+  acceptPrivacy() {
+    this.state.privacyAccepted = true;
+    this.save();
+  }
+
+  toggleVibrate() {
+    this.state.settings.vibrateOn = !this.state.settings.vibrateOn;
+    this.save();
+    return this.state.settings.vibrateOn;
+  }
+}
+
+export const storage = new StorageManager();
