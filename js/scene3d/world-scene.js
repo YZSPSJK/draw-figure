@@ -66,7 +66,8 @@ export class WorldScene {
       canvas,
       antialias: true,
       alpha: false,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(screenWidth, screenHeight, false);
@@ -546,8 +547,6 @@ export class WorldScene {
   updateHomeBackdrop(dt) {
     this.homeOrbitAngle += dt * 0.28;
     const r = 24;
-    this.camera.aspect = this.screenWidth / this.screenHeight;
-    this.camera.updateProjectionMatrix();
     this.camera.position.set(Math.cos(this.homeOrbitAngle) * r, 15, Math.sin(this.homeOrbitAngle) * r);
     this.camera.lookAt(0, 0.5, 0);
     this.setFogOpen();
@@ -591,16 +590,12 @@ export class WorldScene {
 
     if (mode === 'GAME') {
       // Fullscreen 100% 3D viewport (no reserved bottom control bar)
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
       this.renderer.setViewport(shakeX, shakeY, w, h);
       this.renderer.render(this.scene, this.camera);
     } else if (mode === 'HOME') {
       this.renderer.setViewport(0, 0, w, h);
       this.renderer.render(this.scene, this.camera);
     } else if (mode === 'SHOWCASE') {
-      this.showcaseCamera.aspect = w / h;
-      this.showcaseCamera.updateProjectionMatrix();
       this.renderer.setViewport(shakeX, shakeY, w, h);
       this.renderer.render(this.showcaseScene, this.showcaseCamera);
     }

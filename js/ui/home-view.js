@@ -68,21 +68,22 @@ export class HomeView {
       onClick: () => actions.onOpenAgeAdvisory(),
     });
 
-    // Title Banner
+    // Title Banner (crisp stroked depth instead of expensive CPU shadowBlur)
     const titleY = Math.max(topY + 68, h * 0.17);
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(249, 115, 22, 0.65)';
-    ctx.shadowBlur = 22;
     const titleGrad = ctx.createLinearGradient(w * 0.2, titleY - 20, w * 0.8, titleY + 20);
     titleGrad.addColorStop(0, '#FEF08A');
     titleGrad.addColorStop(0.5, '#FB923C');
     titleGrad.addColorStop(1, '#F472B6');
-    ctx.fillStyle = titleGrad;
     ctx.font = '900 38px sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.strokeText('寻迹漂移 3D', w / 2, titleY + 2);
+    ctx.fillStyle = titleGrad;
     ctx.fillText('寻迹漂移 3D', w / 2, titleY);
-    ctx.shadowBlur = 0;
 
     ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
     ctx.font = '600 13px sans-serif';
@@ -99,14 +100,29 @@ export class HomeView {
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.5);
 
     ctx.save();
-    ctx.shadowColor = `rgba(236, 72, 153, ${0.45 + pulse * 0.45})`;
-    ctx.shadowBlur = 18 + pulse * 12;
+    // Cheap multi-ring neon aura (replaces heavy 30px CPU shadowBlur)
+    const auraPad = 5 + pulse * 3;
+    ui.fillRoundRect(
+      cardX - auraPad,
+      cardY - auraPad,
+      cardW + auraPad * 2,
+      cardH + auraPad * 2,
+      18 + auraPad,
+      `rgba(236, 72, 153, ${0.14 + pulse * 0.12})`
+    );
+    ui.fillRoundRect(
+      cardX - 3,
+      cardY - 3,
+      cardW + 6,
+      cardH + 6,
+      21,
+      `rgba(236, 72, 153, ${0.22 + pulse * 0.16})`
+    );
     const lotGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
     lotGrad.addColorStop(0, '#581C87');
     lotGrad.addColorStop(0.5, '#BE185D');
     lotGrad.addColorStop(1, '#0E7490');
     ui.fillRoundRect(cardX, cardY, cardW, cardH, 18, lotGrad);
-    ctx.shadowBlur = 0;
 
     // Animated specular sweep across the lottery card
     ctx.save();

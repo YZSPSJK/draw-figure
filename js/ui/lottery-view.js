@@ -1,5 +1,7 @@
 import { ECONOMY_CONFIG } from '../config/game-config';
 import { LOTTERY_SLOTS, getItemById, getTrailById, getVehicleById } from '../config/assets-catalog';
+import { pickLotteryTaunt, pickLotteryWinTaunt } from '../config/taunts';
+import { renderTauntSlam, wrapTextLines } from './taunt-slam';
 import { storage } from '../core/storage';
 import { assetLoader } from '../core/asset-loader';
 import { audioManager } from '../core/audio-manager';
@@ -66,8 +68,10 @@ function drawSlotSymbolGraphic(ctx, slot, cx, cy, size, highlight = false) {
   }
 
   if (highlight || isSSR) {
-    ctx.shadowColor = isSSR ? '#FACC15' : slot.accent;
-    ctx.shadowBlur = highlight ? 18 : 10;
+    ctx.beginPath();
+    ctx.arc(0, -4, r + (highlight ? 4.5 : 2.5), 0, Math.PI * 2);
+    ctx.fillStyle = isSSR ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.25)';
+    ctx.fill();
   }
   ctx.beginPath();
   ctx.arc(0, -4, r, 0, Math.PI * 2);
@@ -76,7 +80,6 @@ function drawSlotSymbolGraphic(ctx, slot, cx, cy, size, highlight = false) {
   ctx.lineWidth = isSSR ? 2.4 : 1.5;
   ctx.strokeStyle = isSSR ? '#FEF08A' : 'rgba(255,255,255,0.45)';
   ctx.stroke();
-  ctx.shadowBlur = 0;
 
   // Custom image icon (if user placed icon PNG per ASSETS_MANIFEST.md) or crisp vector fallback
   const customIcon = assetLoader.getImage(getSlotIconAssetKey(slot));
@@ -209,6 +212,8 @@ export class LotteryView {
     this.wonIndex = 0;
     this.wonOutcomeText = '';
     this.wonIsDuplicate = false;
+    this.revealTaunt = null;
+    this.tauntSlamDismissed = false;
     this.isSuspenseThirdReel = false;
     this.shakeX = 0;
     this.shakeY = 0;
@@ -338,6 +343,8 @@ export class LotteryView {
 
     this.wonIndex = pickWeightedSlotIndex();
     this.wonSlot = LOTTERY_SLOTS[this.wonIndex];
+    this.revealTaunt = null;
+    this.tauntSlamDismissed = false;
     this.phase = 'SPINNING';
     this.leverAnimTime = 0;
     this.worldSceneRef = worldScene;
@@ -391,6 +398,11 @@ export class LotteryView {
   grantWonReward() {
     const slot = this.wonSlot;
     this.wonIsDuplicate = false;
+    // Rare & SSR trigger lucky-draw celebration quotes; normal triggers cyber/gacha roast quotes
+    this.revealTaunt = (slot.rarity === 'SSR' || slot.rarity === 'rare')
+      ? pickLotteryWinTaunt()
+      : pickLotteryTaunt();
+    this.tauntSlamDismissed = false;
 
     if (slot.type === 'coins') {
       storage.addCoins(slot.amount);
@@ -562,6 +574,8 @@ export class LotteryView {
   closeReveal() {
     this.phase = 'IDLE';
     this.particles = [];
+    this.revealTaunt = null;
+    this.tauntSlamDismissed = false;
     audioManager.restoreBgmVolume();
   }
 
@@ -643,21 +657,22 @@ export class LotteryView {
     ctx.textBaseline = 'middle';
     ctx.fillText(`🪙 ${storage.state.coins}`, 108, safeTop + 17);
 
-    // Neon Header Plaque
+    // Neon Header Plaque (lightweight stroked glow instead of CPU shadowBlur)
     const titleY = safeTop + 62;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#EC4899';
-    ctx.shadowBlur = 18 + beatPulse * 10;
     const tGrad = ctx.createLinearGradient(w * 0.2, titleY - 14, w * 0.8, titleY + 14);
     tGrad.addColorStop(0, '#FEF08A');
     tGrad.addColorStop(0.5, '#F472B6');
     tGrad.addColorStop(1, '#22D3EE');
-    ctx.fillStyle = tGrad;
     ctx.font = '900 26px sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(236, 72, 153, 0.45)';
+    ctx.strokeText('⚡ 霓虹幸运拉杆机 ⚡', w / 2, titleY);
+    ctx.fillStyle = tGrad;
     ctx.fillText('⚡ 霓虹幸运拉杆机 ⚡', w / 2, titleY);
-    ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
     ctx.font = '600 12px sans-serif';
     ctx.fillText('一拉 3×3 滚动 · 中排连线赢限定 UFO 与彩虹特效', w / 2, titleY + 26);
@@ -746,16 +761,18 @@ export class LotteryView {
   renderSlotCabinet(ui, x, y, w, h, beatPulse, actions) {
     const ctx = ui.ctx;
 
-    // Outer neon aura glow
+    // Outer neon aura glow (layered cheap rounded rects instead of 36px CPU shadowBlur)
     ctx.save();
-    ctx.shadowColor = this.phase === 'PAYLINE_WIN' ? '#FACC15' : `rgba(236, 72, 153, ${0.45 + beatPulse * 0.45})`;
-    ctx.shadowBlur = 24 + beatPulse * 12;
+    const auraColor = this.phase === 'PAYLINE_WIN'
+      ? 'rgba(250, 204, 21, 0.24)'
+      : `rgba(236, 72, 153, ${0.14 + beatPulse * 0.14})`;
+    ui.fillRoundRect(x - 7, y - 7, w + 14, h + 14, 29, auraColor);
+    ui.fillRoundRect(x - 3, y - 3, w + 6, h + 6, 25, auraColor);
     const frameGrad = ctx.createLinearGradient(x, y, x + w, y + h);
     frameGrad.addColorStop(0, '#1E1B4B');
     frameGrad.addColorStop(0.5, '#0F172A');
     frameGrad.addColorStop(1, '#311042');
     ui.fillRoundRect(x, y, w, h, 22, frameGrad);
-    ctx.shadowBlur = 0;
 
     // Metallic neon border
     const borderGrad = ctx.createLinearGradient(x, y, x + w, y + h);
@@ -957,10 +974,35 @@ export class LotteryView {
 
     this.renderParticles(ctx);
 
-    const pop = Math.min(1, this.revealTime / 0.24);
-    const scale = 0.75 + 0.25 * (1 - Math.pow(1 - pop, 3));
-    const cardW = Math.min(296, w - 48);
-    const cardH = 252;
+    const isRare = this.wonSlot.rarity === 'rare';
+    const hasTaunt = Boolean(this.revealTaunt);
+
+    // Stage 1 (0.0s .. 1.65s): Full-width IN-YOUR-FACE arcade slam before revealing card!
+    const slamTotal = 1.65;
+    if (hasTaunt && !this.tauntSlamDismissed && this.revealTime < slamTotal) {
+      renderTauntSlam(ui, {
+        taunt: this.revealTaunt,
+        elapsed: this.revealTime,
+        mode: isRare ? 'lottery_win' : 'lottery_fail',
+        centerY: h * 0.46,
+        holdDuration: 1.35,
+        exitDuration: 0.30,
+        dismissed: this.tauntSlamDismissed,
+        hitId: 'lot_normal_slam_dismiss',
+        fullScreenTapDismiss: true,
+        onDismiss: () => {
+          this.tauntSlamDismissed = true;
+        },
+      });
+      return;
+    }
+
+    // Stage 2: Reward card pops in cleanly with a larger, bold 15px quote callout
+    const cardElapsed = this.tauntSlamDismissed ? 0.3 : Math.max(0, this.revealTime - slamTotal);
+    const pop = Math.min(1, cardElapsed / 0.24);
+    const scale = 0.78 + 0.22 * (1 - Math.pow(1 - pop, 3));
+    const cardW = Math.min(316, w - 32);
+    const cardH = hasTaunt ? 318 : 252;
 
     ctx.save();
     ctx.translate(w / 2, h / 2);
@@ -970,28 +1012,63 @@ export class LotteryView {
     const cx = (w - cardW) / 2;
     const cy = (h - cardH) / 2;
     ui.fillRoundRect(cx, cy, cardW, cardH, 22, '#0F172A');
-    ui.strokeRoundRect(cx, cy, cardW, cardH, 22, this.wonSlot.accent, 2.2);
+    ui.strokeRoundRect(cx, cy, cardW, cardH, 22, this.wonSlot.accent, 2.4);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = this.wonSlot.accent;
-    ctx.font = '800 15px sans-serif';
-    ctx.fillText(this.wonSlot.rarity === 'rare' ? '✨ 三连稀有好礼 ✨' : '🎉 恭喜获得', w / 2, cy + 32);
+    ctx.font = '800 16px sans-serif';
+    ctx.fillText(isRare ? '✨ 三连稀有好礼 ✨' : '🎉 恭喜获得', w / 2, cy + 30);
 
-    drawSlotSymbolGraphic(ctx, this.wonSlot, w / 2, cy + 104, 96, true);
+    drawSlotSymbolGraphic(ctx, this.wonSlot, w / 2, cy + 98, 92, true);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '800 17px sans-serif';
-    ctx.fillText(this.wonOutcomeText, w / 2, cy + 166);
+    ctx.fillText(this.wonOutcomeText, w / 2, cy + 160);
+
+    if (hasTaunt) {
+      const boxX = cx + 14;
+      const boxY = cy + 178;
+      const boxW = cardW - 28;
+      const boxH = 62;
+      ui.fillRoundRect(
+        boxX,
+        boxY,
+        boxW,
+        boxH,
+        14,
+        isRare ? 'rgba(66, 32, 6, 0.88)' : 'rgba(54, 14, 76, 0.88)'
+      );
+      ui.strokeRoundRect(
+        boxX,
+        boxY,
+        boxW,
+        boxH,
+        14,
+        isRare ? 'rgba(250, 204, 21, 0.88)' : 'rgba(236, 72, 153, 0.78)',
+        1.6
+      );
+
+      ctx.font = '800 15px sans-serif';
+      const lines = wrapTextLines(ctx, `${isRare ? '👑 ' : '🎰 '}${this.revealTaunt.text}`, boxW - 22, 2);
+      ctx.fillStyle = isRare ? '#FEF08A' : '#FFFFFF';
+      if (lines.length === 1) {
+        ctx.fillText(lines[0], w / 2, boxY + boxH / 2);
+      } else {
+        ctx.fillText(lines[0], w / 2, boxY + 21);
+        ctx.fillText(lines[1], w / 2, boxY + 43);
+      }
+    }
     ctx.restore();
 
+    const btnY = (h - cardH) / 2 + cardH - 58;
     ui.drawButton({
       id: 'lot_normal_ok',
       x: w / 2 - 90,
-      y: h / 2 + 64,
+      y: btnY,
       w: 180,
-      h: 46,
-      r: 23,
+      h: 44,
+      r: 22,
       label: '开心收下',
       bg: '#2563EB',
       bgEnd: '#06B6D4',
@@ -1131,6 +1208,36 @@ export class LotteryView {
     ctx.fillText(this.wonSlot.label, 0, 36);
     ctx.restore();
 
+    // Lucky-draw SSR celebration quote: docked bold pill after the giant slam finishes
+    const ssrSlamElapsed = dropT - 0.12;
+    const ssrSlamActive = Boolean(
+      this.revealTaunt &&
+      !this.tauntSlamDismissed &&
+      ssrSlamElapsed >= 0 &&
+      ssrSlamElapsed < 1.95
+    );
+    if (this.revealTaunt && !ssrSlamActive && dropT >= 0.12) {
+      const pillW = Math.min(324, w - 28);
+      const pillX = (w - pillW) / 2;
+      const pillY = (ui.safeTop || 44) + 126;
+      ctx.save();
+      ctx.font = '800 15px sans-serif';
+      const lines = wrapTextLines(ctx, `👑 ${this.revealTaunt.text}`, pillW - 24, 2);
+      const pillH = lines.length > 1 ? 52 : 36;
+      ui.fillRoundRect(pillX, pillY, pillW, pillH, 14, 'rgba(46, 16, 101, 0.88)');
+      ui.strokeRoundRect(pillX, pillY, pillW, pillH, 14, 'rgba(250, 204, 21, 0.88)', 1.6);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FEF08A';
+      if (lines.length === 1) {
+        ctx.fillText(lines[0], w / 2, pillY + pillH / 2);
+      } else {
+        ctx.fillText(lines[0], w / 2, pillY + 17);
+        ctx.fillText(lines[1], w / 2, pillY + 36);
+      }
+      ctx.restore();
+    }
+
     const safeBot = ui.safeBottom || 18;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1196,6 +1303,23 @@ export class LotteryView {
         actions.onRevealClosed();
       },
     });
+
+    // Giant IN-YOUR-FACE golden SSR slam across the screen center (tappable to dismiss early)
+    if (ssrSlamActive) {
+      renderTauntSlam(ui, {
+        taunt: this.revealTaunt,
+        elapsed: ssrSlamElapsed,
+        mode: 'lottery_win',
+        centerY: h * 0.46,
+        holdDuration: 1.62,
+        exitDuration: 0.33,
+        dismissed: this.tauntSlamDismissed,
+        hitId: 'lot_ssr_slam_dismiss',
+        onDismiss: () => {
+          this.tauntSlamDismissed = true;
+        },
+      });
+    }
   }
 
   renderParticles(ctx) {

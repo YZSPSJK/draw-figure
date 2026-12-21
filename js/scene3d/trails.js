@@ -220,6 +220,7 @@ export class HorizonGuideTrack {
     this.blockLength = blockLength;
     this.y = y;
     this.fixedColor = fixedColor ? new THREE.Color(fixedColor) : null;
+    this.lastWaveSec = -1;
 
     const count = Math.max(1, this.blocks.length);
     this.posArr = new Float32Array(count * VERTS_PER_QUAD * 3);
@@ -345,9 +346,11 @@ export class HorizonGuideTrack {
     this.shadowMat.opacity = opacity * 0.48;
   }
 
-  // Flowing directional energy wave moving along the track
+  // Flowing directional energy wave moving along the track (throttled to ~24fps to cut VBO uploads)
   update(nowSec) {
     if (!this.mesh.visible || this.blocks.length === 0) return;
+    if (this.lastWaveSec >= 0 && Math.abs(nowSec - this.lastWaveSec) < 0.042) return;
+    this.lastWaveSec = nowSec;
     const waveSpeed = 6.5;
     for (let i = 0; i < this.blocks.length; i++) {
       const base = this.baseColors[i];

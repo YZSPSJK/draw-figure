@@ -5,15 +5,16 @@ export class UIRenderer {
     const { screenWidth, screenHeight, pixelRatio, safeTop, safeBottom } = weappEnv;
     this.width = screenWidth;
     this.height = screenHeight;
-    this.dpr = pixelRatio;
+    // Cap offscreen 2D UI canvas DPR at 1.5x to cut WebGL texImage2D upload bandwidth by ~44%
+    this.dpr = Math.min(pixelRatio || 2, 1.5);
     this.safeTop = safeTop || 44;
     this.safeBottom = safeBottom || 16;
 
     this.canvas = typeof wx !== 'undefined' && wx.createCanvas
       ? wx.createCanvas()
       : document.createElement('canvas');
-    this.canvas.width = Math.round(screenWidth * pixelRatio);
-    this.canvas.height = Math.round(screenHeight * pixelRatio);
+    this.canvas.width = Math.round(screenWidth * this.dpr);
+    this.canvas.height = Math.round(screenHeight * this.dpr);
 
     this.ctx = this.canvas.getContext('2d');
     this.hitBoxes = [];
@@ -101,9 +102,14 @@ export class UIRenderer {
     const ctx = this.ctx;
     ctx.save();
     if (disabled) ctx.globalAlpha = 0.45;
+    // Lightweight soft outer glow (avoids expensive CPU shadowBlur Gaussian kernel on mobile)
     if (glow && !disabled) {
-      ctx.shadowColor = glow;
-      ctx.shadowBlur = 16;
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      this.fillRoundRect(x - 4, y - 4, w + 8, h + 8, r + 4, glow);
+      ctx.globalAlpha = 0.34;
+      this.fillRoundRect(x - 2, y - 2, w + 4, h + 4, r + 2, glow);
+      ctx.restore();
     }
 
     let fill = bg;
@@ -114,7 +120,6 @@ export class UIRenderer {
       fill = grad;
     }
     this.fillRoundRect(x, y, w, h, r, fill);
-    ctx.shadowBlur = 0;
 
     if (border) {
       this.strokeRoundRect(x, y, w, h, r, border, 1.8);

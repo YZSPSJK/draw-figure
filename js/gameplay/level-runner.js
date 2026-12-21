@@ -1,5 +1,6 @@
 import { ECONOMY_CONFIG, GAME_STATES, PHYSICS, SCORING_CONFIG } from '../config/game-config';
 import { TRIAL_DROP_POOL, getTrailById } from '../config/assets-catalog';
+import { pickLevelFailTaunt, pickLevelWinTaunt } from '../config/taunts';
 import { getLevelById } from '../config/levels';
 import { computePathLength, evaluateRun } from '../core/scoring';
 import { storage } from '../core/storage';
@@ -42,6 +43,8 @@ export class LevelRunner {
     this.trialExtendedThisResult = false;
     this.earnedCoins = 0;
     this.isFirstClear = false;
+    this.resultTaunt = null;
+    this.resultTauntDismissed = false;
     this.ghostPoints = null;
 
     this.transitionFromPose = null;
@@ -76,6 +79,8 @@ export class LevelRunner {
     this.droppedTrialId = null;
     this.earnedCoins = 0;
     this.isFirstClear = false;
+    this.resultTaunt = null;
+    this.resultTauntDismissed = false;
 
     this.activeTrailInfo = storage.getEffectiveTrailId();
     this.trialTriggeredThisLevel = this.activeTrailInfo.isTrial ? this.activeTrailInfo.trailId : null;
@@ -197,6 +202,8 @@ export class LevelRunner {
     this.isFirstClear = record.isFirstClear;
 
     if (evalRes.passed) {
+      this.resultTaunt = pickLevelWinTaunt();
+      this.resultTauntDismissed = false;
       const base = ECONOMY_CONFIG.PASS_COIN_BASE + evalRes.stars * ECONOMY_CONFIG.STAR_COIN_BONUS;
       const firstBonus = record.isFirstClear ? ECONOMY_CONFIG.FIRST_CLEAR_BONUS : 0;
       this.earnedCoins = base + firstBonus;
@@ -213,6 +220,8 @@ export class LevelRunner {
         storage.addTrialTrail(dropId, 1, true);
       }
     } else {
+      this.resultTaunt = pickLevelFailTaunt();
+      this.resultTauntDismissed = false;
       this.earnedCoins = 12; // Small participation coins
       storage.addCoins(this.earnedCoins);
       audioManager.playSfx('fail', 0.8);

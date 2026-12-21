@@ -1,49 +1,51 @@
 import THREE from '../libs/three';
 
 // Canonical asset registry matching ASSETS_MANIFEST.md (all 33 2D assets deployed under assets/)
+// Tier 1 (home/gameplay critical) loads immediately; Tier 2 warms up in staggered background batches
+// or immediately on-demand when entering Shop / Lottery / Check-in.
 export const ASSET_REGISTRY = {
   // === 1. Environment & World Ground Decals ===
-  env_sand: { path: 'assets/textures/env/sand_desert_tile.jpg', repeat: true },
-  world_start_beacon: { path: 'assets/vfx/world/ring_start_beacon.png' },
-  world_end_beacon: { path: 'assets/vfx/world/ring_end_beacon.png' },
-  world_showcase_holo: { path: 'assets/vfx/world/showcase_holo_ring.png' },
+  env_sand: { path: 'assets/textures/env/sand_desert_tile.jpg', repeat: true, priority: 1, group: 'core' },
+  world_start_beacon: { path: 'assets/vfx/world/ring_start_beacon.png', priority: 1, group: 'core' },
+  world_end_beacon: { path: 'assets/vfx/world/ring_end_beacon.png', priority: 2, group: 'game' },
+  world_showcase_holo: { path: 'assets/vfx/world/showcase_holo_ring.png', priority: 2, group: 'lottery' },
 
   // === 2. 3D Trail & Particle VFX Sprites ===
-  trail_chevron_energy: { path: 'assets/vfx/trails/trail_chevron_energy.png' },
-  trail_tread_sand: { path: 'assets/vfx/trails/trail_tread_sand.png' },
-  particle_dust: { path: 'assets/vfx/particles/particle_dust.png' },
-  particle_glow_orb: { path: 'assets/vfx/particles/particle_glow_orb.png' },
-  particle_sakura_petal: { path: 'assets/vfx/particles/particle_sakura_petal.png' },
-  particle_flame_ember: { path: 'assets/vfx/particles/particle_flame_ember.png' },
-  particle_star_spark: { path: 'assets/vfx/particles/particle_star_spark.png' },
-  particle_cyber_rune: { path: 'assets/vfx/particles/particle_cyber_rune.png' },
+  trail_chevron_energy: { path: 'assets/vfx/trails/trail_chevron_energy.png', priority: 1, group: 'core' },
+  trail_tread_sand: { path: 'assets/vfx/trails/trail_tread_sand.png', priority: 1, group: 'core' },
+  particle_dust: { path: 'assets/vfx/particles/particle_dust.png', priority: 1, group: 'core' },
+  particle_glow_orb: { path: 'assets/vfx/particles/particle_glow_orb.png', priority: 2, group: 'game' },
+  particle_sakura_petal: { path: 'assets/vfx/particles/particle_sakura_petal.png', priority: 2, group: 'game' },
+  particle_flame_ember: { path: 'assets/vfx/particles/particle_flame_ember.png', priority: 2, group: 'game' },
+  particle_star_spark: { path: 'assets/vfx/particles/particle_star_spark.png', priority: 2, group: 'lottery' },
+  particle_cyber_rune: { path: 'assets/vfx/particles/particle_cyber_rune.png', priority: 2, group: 'lottery' },
 
   // === 3. Lottery & SSR Visual Effect Overlays ===
-  ui_ssr_flare: { path: 'assets/vfx/ui/fx_ssr_flare.png' },
-  ui_shockwave_ring: { path: 'assets/vfx/ui/fx_shockwave_ring.png' },
-  ui_light_pillar: { path: 'assets/vfx/ui/fx_light_pillar.png' },
-  ui_lottery_bg: { path: 'assets/vfx/ui/bg_lottery_neon.jpg' },
+  ui_ssr_flare: { path: 'assets/vfx/ui/fx_ssr_flare.png', priority: 2, group: 'lottery' },
+  ui_shockwave_ring: { path: 'assets/vfx/ui/fx_shockwave_ring.png', priority: 2, group: 'lottery' },
+  ui_light_pillar: { path: 'assets/vfx/ui/fx_light_pillar.png', priority: 2, group: 'lottery' },
+  ui_lottery_bg: { path: 'assets/vfx/ui/bg_lottery_neon.jpg', priority: 2, group: 'lottery' },
 
   // === 4. 2D Shop / Lottery / Check-in / Item Icons ===
-  icon_item_drone: { path: 'assets/icons/items/icon_drone.png' },
-  icon_item_ghostGuide: { path: 'assets/icons/items/icon_ghost.png' },
-  icon_item_wideWheel: { path: 'assets/icons/items/icon_widewheel.png' },
-  icon_coin_sm: { path: 'assets/icons/items/icon_coin_sm.png' },
-  icon_coin_lg: { path: 'assets/icons/items/icon_coin_lg.png' },
+  icon_item_drone: { path: 'assets/icons/items/icon_drone.png', priority: 2, group: 'icons' },
+  icon_item_ghostGuide: { path: 'assets/icons/items/icon_ghost.png', priority: 2, group: 'icons' },
+  icon_item_wideWheel: { path: 'assets/icons/items/icon_widewheel.png', priority: 2, group: 'icons' },
+  icon_coin_sm: { path: 'assets/icons/items/icon_coin_sm.png', priority: 2, group: 'icons' },
+  icon_coin_lg: { path: 'assets/icons/items/icon_coin_lg.png', priority: 2, group: 'icons' },
 
-  icon_vehicle_desert_kart: { path: 'assets/icons/vehicles/icon_desert_kart.png' },
-  icon_vehicle_farm_tractor: { path: 'assets/icons/vehicles/icon_farm_tractor.png' },
-  icon_vehicle_snow_plow: { path: 'assets/icons/vehicles/icon_snow_plow.png' },
-  icon_vehicle_banana_boat: { path: 'assets/icons/vehicles/icon_banana_boat.png' },
-  icon_vehicle_cyber_moto: { path: 'assets/icons/vehicles/icon_cyber_moto.png' },
-  icon_vehicle_ufo_saucer: { path: 'assets/icons/vehicles/icon_ufo_saucer.png' },
+  icon_vehicle_desert_kart: { path: 'assets/icons/vehicles/icon_desert_kart.png', priority: 2, group: 'icons' },
+  icon_vehicle_farm_tractor: { path: 'assets/icons/vehicles/icon_farm_tractor.png', priority: 2, group: 'icons' },
+  icon_vehicle_snow_plow: { path: 'assets/icons/vehicles/icon_snow_plow.png', priority: 2, group: 'icons' },
+  icon_vehicle_banana_boat: { path: 'assets/icons/vehicles/icon_banana_boat.png', priority: 2, group: 'icons' },
+  icon_vehicle_cyber_moto: { path: 'assets/icons/vehicles/icon_cyber_moto.png', priority: 2, group: 'icons' },
+  icon_vehicle_ufo_saucer: { path: 'assets/icons/vehicles/icon_ufo_saucer.png', priority: 2, group: 'icons' },
 
-  icon_trail_sand_orange: { path: 'assets/icons/trails/icon_sand_orange.png' },
-  icon_trail_mint_wave: { path: 'assets/icons/trails/icon_mint_wave.png' },
-  icon_trail_sakura_ribbon: { path: 'assets/icons/trails/icon_sakura_ribbon.png' },
-  icon_trail_flame_scorch: { path: 'assets/icons/trails/icon_flame_scorch.png' },
-  icon_trail_rainbow_prism: { path: 'assets/icons/trails/icon_rainbow_prism.png' },
-  icon_trail_cyber_rune: { path: 'assets/icons/trails/icon_cyber_rune.png' },
+  icon_trail_sand_orange: { path: 'assets/icons/trails/icon_sand_orange.png', priority: 2, group: 'icons' },
+  icon_trail_mint_wave: { path: 'assets/icons/trails/icon_mint_wave.png', priority: 2, group: 'icons' },
+  icon_trail_sakura_ribbon: { path: 'assets/icons/trails/icon_sakura_ribbon.png', priority: 2, group: 'icons' },
+  icon_trail_flame_scorch: { path: 'assets/icons/trails/icon_flame_scorch.png', priority: 2, group: 'icons' },
+  icon_trail_rainbow_prism: { path: 'assets/icons/trails/icon_rainbow_prism.png', priority: 2, group: 'icons' },
+  icon_trail_cyber_rune: { path: 'assets/icons/trails/icon_cyber_rune.png', priority: 2, group: 'icons' },
 };
 
 function createNativeImage() {
@@ -61,12 +63,54 @@ class AssetLoader {
     this.images = {}; // key -> { img, loaded, failed }
     this.textures = {}; // key -> THREE.Texture (created ONLY once image is decoded)
     this.listeners = {}; // key -> [fn]
+    this.anyLoadedCallback = null;
+    this.lazyQueue = [];
+    this.lazyTimer = null;
   }
 
+  setOnAnyImageLoaded(fn) {
+    this.anyLoadedCallback = fn;
+  }
+
+  // Load only Home-critical assets immediately; warm up secondary assets gently in background
   preloadAll() {
     const keys = Object.keys(ASSET_REGISTRY);
+    this.lazyQueue = [];
     for (const key of keys) {
-      this.loadImage(key);
+      if (ASSET_REGISTRY[key].priority === 1) {
+        this.loadImage(key);
+      } else {
+        this.lazyQueue.push(key);
+      }
+    }
+    this.scheduleLazyBatch(650);
+  }
+
+  scheduleLazyBatch(delayMs = 140) {
+    if (this.lazyTimer || this.lazyQueue.length === 0) return;
+    this.lazyTimer = setTimeout(() => {
+      this.lazyTimer = null;
+      let loadedInTick = 0;
+      while (this.lazyQueue.length > 0 && loadedInTick < 2) {
+        const key = this.lazyQueue.shift();
+        if (!this.images[key]) {
+          this.loadImage(key);
+          loadedInTick += 1;
+        }
+      }
+      if (this.lazyQueue.length > 0) {
+        this.scheduleLazyBatch(130);
+      }
+    }, delayMs);
+  }
+
+  // Immediately prioritize assets needed for a specific screen ('lottery' | 'icons' | 'game')
+  preloadGroup(group) {
+    const keys = Object.keys(ASSET_REGISTRY);
+    for (const key of keys) {
+      if (ASSET_REGISTRY[key].group === group && !this.images[key]) {
+        this.loadImage(key);
+      }
     }
   }
 
@@ -89,6 +133,9 @@ class AssetLoader {
         for (const fn of cbs) {
           try { fn(img); } catch (e) { console.warn('Asset callback error:', key, e); }
         }
+      }
+      if (this.anyLoadedCallback) {
+        try { this.anyLoadedCallback(key); } catch (e) {}
       }
     };
     img.onerror = () => {

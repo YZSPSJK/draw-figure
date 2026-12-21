@@ -17,6 +17,7 @@ import { UIRenderer } from './ui/ui-renderer';
 import { HomeView } from './ui/home-view';
 import { HudView } from './ui/hud-view';
 import { ResultView } from './ui/result-view';
+import { getImpactShake } from './ui/taunt-slam';
 import { LotteryView } from './ui/lottery-view';
 import { ShopView } from './ui/shop-view';
 import { CheckinView, grantCheckinReward } from './ui/checkin-view';
@@ -44,6 +45,18 @@ export class GameApp {
     this.fpsSmooth = 60;
     this.lowPerfMode = false;
     this.aniId = 0;
+
+    // UI redraw throttling state (avoids 60fps 5MB CanvasTexture uploads on static/home screens)
+    this.uiDirty = true;
+    this.uiAccumDt = 0;
+    this.lastRunnerState = null;
+    this.hadToast = false;
+    this.hadMockAd = false;
+
+    // Cache actions once instead of allocating ~40 closures every frame
+    this.actions = this.buildActions();
+
+    assetLoader.setOnAnyImageLoaded(() => this.requestUIRedraw());
 
     // Load live desert scene for Home backdrop
     this.world.loadLevel(getLevelById(storage.state.unlockedLevel), {
@@ -110,7 +123,7 @@ export class GameApp {
   }
 
   triggerSmartLeverPull() {
-    const actions = this.buildActions();
+    const actions = this.actions;
     if (storage.getFreeDrawsRemaining() > 0) {
       actions.onDrawFree();
     } else if (storage.getVideoDrawsRemaining() > 0) {
@@ -139,12 +152,14 @@ export class GameApp {
         !adManager.isShowingMock() &&
         this.lotteryView.onTouchStart(x, y, () => this.triggerSmartLeverPull())
       ) {
+        this.requestUIRedraw();
         return;
       }
 
       // Let active UI hitboxes handle taps first (HUD pills, modals, mock ad)
       const hitId = this.ui.handleTap(x, y);
       if (hitId) {
+        this.requestUIRedraw();
         audioManager.playSfx('click', 0.65);
         return;
       }
@@ -153,6 +168,7 @@ export class GameApp {
       // In PLAYING state, touching ANY point on screen immediately starts swipe steering
       if (this.screen === SCREENS.GAME && this.runner.state === GAME_STATES.PLAYING) {
         this.runner.controller.onTouchStart(touch.identifier, x, y);
+        this.requestUIRedraw();
       }
     });
 
@@ -161,6 +177,7 @@ export class GameApp {
       if (!touch) return;
 
       if (this.screen === SCREENS.LOTTERY && this.lotteryView.onTouchMove(touch.clientX, touch.clientY)) {
+        this.requestUIRedraw();
         return;
       }
       if (this.screen !== SCREENS.GAME || this.runner.state !== GAME_STATES.PLAYING) return;
@@ -176,12 +193,18 @@ export class GameApp {
       const touch = e.changedTouches && e.changedTouches[0];
       if (!touch) return;
       if (this.screen === SCREENS.LOTTERY && this.lotteryView.onTouchEnd()) {
+        this.requestUIRedraw();
         return;
       }
       this.runner.controller.onTouchEnd(touch.identifier);
+      this.requestUIRedraw();
     };
     wx.onTouchEnd(onEnd);
     wx.onTouchCancel(onEnd);
+  }
+
+  requestUIRedraw() {
+    this.uiDirty = true;
   }
 
   goHome() {
@@ -192,18 +215,24 @@ export class GameApp {
       vehicleId: storage.state.equippedVehicle,
       trailId: storage.getEffectiveTrailId().trailId,
     });
+    this.requestUIRedraw();
   }
 
   openLottery() {
     this.screen = SCREENS.LOTTERY;
     this.lotteryView.closeReveal();
+    assetLoader.preloadGroup('lottery');
+    assetLoader.preloadGroup('icons');
     audioManager.playBgm('bgm_lottery');
+    this.requestUIRedraw();
   }
 
   startLevel(levelId, options = {}) {
     this.screen = SCREENS.GAME;
+    assetLoader.preloadGroup('game');
     audioManager.playBgm('bgm_desert');
     this.runner.startLevel(levelId, options);
+    this.requestUIRedraw();
   }
 
   handleAdOutcome(res, onSuccess) {
@@ -212,6 +241,7 @@ export class GameApp {
     } else if (res && (res.failed || res.unconfigured)) {
       this.ui.showToast('视频广告暂不可用，请稍后再试', 2.0);
     }
+    this.requestUIRedraw();
   }
 
   buildActions() {
@@ -245,9 +275,9 @@ export class GameApp {
 
       // Home navigation
       onStartLevel: (levelId) => this.startLevel(levelId),
-      onOpenLevels: () => { this.screen = SCREENS.LEVELS; },
-      onOpenShop: () => { this.screen = SCREENS.SHOP; },
-      onOpenCheckin: () => { this.screen = SCREENS.CHECKIN; },
+      onOpenLevels: () => { this.screen = SCREENS.LEVELS; this.requestUIRedraw(); },
+      onOpenShop: () => { this.screen = SCREENS.SHOP; assetLoader.preloadGroup('icons'); this.requestUIRedraw(); },
+      onOpenCheckin: () => { this.screen = SCREENS.CHECKIN; assetLoader.preloadGroup('icons'); this.requestUIRedraw(); },
       onOpenLottery: () => this.openLottery(),
       onBackHome: () => this.goHome(),
 
@@ -273,6 +303,8 @@ export class GameApp {
       onReplay: () => this.startLevel(this.runner.level.levelId),
       onNextLevel: () => this.startLevel(Math.min(20, this.runner.level.levelId + 1)),
       onShare: () => {
+        // Render 1 fresh frame synchronously before snapshot since preserveDrawingBuffer is false
+        this.world.render({ mode: 'GAME', shakeX: 0, shakeY: 0 });
         shareResultCard({
           levelId: this.runner.level.levelId,
           levelName: this.runner.level.name,
@@ -323,6 +355,7 @@ export class GameApp {
         this.ui.showToast(`已装备 ${label}！`, 2.0);
       },
       onShareSSR: (label) => {
+        this.world.render({ mode: 'SHOWCASE', shakeX: 0, shakeY: 0 });
         shareLotterySSR({ rewardLabel: label, canvas: weappEnv.canvas });
       },
       onRevealClosed: () => {},
@@ -409,12 +442,24 @@ export class GameApp {
     adManager.update(dt);
     this.ui.updateToast(dt);
 
+    const hasToast = Boolean(this.ui.toast);
+    const hasMockAd = adManager.isShowingMock();
+    if (hasToast || this.hadToast || hasMockAd || this.hadMockAd) {
+      this.uiDirty = true;
+    }
+    this.hadToast = hasToast;
+    this.hadMockAd = hasMockAd;
+
     if (this.modalsView.isOpen()) return;
 
     if (this.screen === SCREENS.HOME) {
       this.world.updateHomeBackdrop(dt);
     } else if (this.screen === SCREENS.GAME) {
       this.runner.update(dt);
+      if (this.runner.state !== this.lastRunnerState) {
+        this.lastRunnerState = this.runner.state;
+        this.uiDirty = true;
+      }
     } else if (this.screen === SCREENS.LOTTERY) {
       this.lotteryView.update(dt, this.lowPerfMode);
       if (this.lotteryView.isShowing3DShowcase()) {
@@ -423,43 +468,89 @@ export class GameApp {
     }
   }
 
-  render(dt) {
-    const actions = this.buildActions();
-    this.ui.beginFrame();
+  getUIThrottleInterval() {
+    if (this.modalsView.isOpen()) return Infinity; // Purely event-driven
+    if (this.screen === SCREENS.LEVELS || this.screen === SCREENS.SHOP || this.screen === SCREENS.CHECKIN) {
+      return Infinity; // Static UI pages: 0fps idle, redraw only on taps / asset load / toast
+    }
+    if (this.screen === SCREENS.HOME) {
+      return this.lowPerfMode ? 0.1 : 0.064; // ~15fps UI animation while 3D orbits at 60fps
+    }
+    if (this.screen === SCREENS.GAME) {
+      if (this.runner.state === GAME_STATES.RESULT) {
+        const slamming = Boolean(
+          this.runner.resultTaunt &&
+          !this.runner.resultTauntDismissed &&
+          this.runner.stateTime < 2.45
+        );
+        return slamming ? 0 : Infinity; // 60fps during slam impact, then 0fps idle
+      }
+      if (this.runner.state === GAME_STATES.PLAYING) {
+        if (this.runner.controller.isDragging || this.runner.stateTime < 3.3) return 0;
+        return 0.066; // ~15fps progress bar refresh while not dragging
+      }
+      return 0.066; // ~15fps countdown timer in PREVIEW / transitions
+    }
+    if (this.screen === SCREENS.LOTTERY) {
+      return this.lotteryView.phase === 'IDLE' ? 0.05 : 0; // 20fps idle marquee, 60fps spinning & reveal
+    }
+    return 0.066;
+  }
 
+  render(dt) {
     let worldMode = 'NONE';
     let shake = { x: 0, y: 0 };
 
     if (this.screen === SCREENS.HOME) {
       worldMode = 'HOME';
-      this.homeView.renderHome(this.ui, actions, dt);
-    } else if (this.screen === SCREENS.LEVELS) {
-      this.homeView.renderLevelSelect(this.ui, actions);
     } else if (this.screen === SCREENS.GAME) {
       worldMode = 'GAME';
-      if (this.runner.state === GAME_STATES.RESULT) {
-        this.resultView.render(this.ui, this.runner, actions);
-      } else {
-        this.hudView.render(this.ui, this.runner, actions, dt);
+      if (this.runner.state === GAME_STATES.RESULT && !this.runner.resultTauntDismissed) {
+        shake = getImpactShake(this.runner.stateTime, 0.34, 10);
       }
-    } else if (this.screen === SCREENS.LOTTERY) {
-      if (this.lotteryView.isShowing3DShowcase()) {
-        worldMode = 'SHOWCASE';
-        shake = this.lotteryView.getShakeOffset();
-      }
-      this.lotteryView.render(this.ui, actions);
-    } else if (this.screen === SCREENS.SHOP) {
-      this.shopView.render(this.ui, actions);
-    } else if (this.screen === SCREENS.CHECKIN) {
-      this.checkinView.render(this.ui, actions);
+    } else if (this.screen === SCREENS.LOTTERY && this.lotteryView.isShowing3DShowcase()) {
+      worldMode = 'SHOWCASE';
+      shake = this.lotteryView.getShakeOffset();
     }
 
-    // Modals & Mock Ad render strictly above base screen & intercept all underlying touches
-    this.modalsView.render(this.ui, actions);
-    this.ui.drawToast();
-    this.ui.drawMockAdOverlay(adManager);
+    this.uiAccumDt += dt;
+    const minInterval = this.getUIThrottleInterval();
+    const shouldRedrawUI = this.uiDirty || (minInterval === 0) || (this.uiAccumDt >= minInterval);
 
-    this.world.markUIDirty();
+    if (shouldRedrawUI) {
+      const uiDt = this.uiAccumDt;
+      this.uiAccumDt = 0;
+      this.uiDirty = false;
+
+      const actions = this.actions;
+      this.ui.beginFrame();
+
+      if (this.screen === SCREENS.HOME) {
+        this.homeView.renderHome(this.ui, actions, uiDt);
+      } else if (this.screen === SCREENS.LEVELS) {
+        this.homeView.renderLevelSelect(this.ui, actions);
+      } else if (this.screen === SCREENS.GAME) {
+        if (this.runner.state === GAME_STATES.RESULT) {
+          this.resultView.render(this.ui, this.runner, actions);
+        } else {
+          this.hudView.render(this.ui, this.runner, actions, uiDt);
+        }
+      } else if (this.screen === SCREENS.LOTTERY) {
+        this.lotteryView.render(this.ui, actions);
+      } else if (this.screen === SCREENS.SHOP) {
+        this.shopView.render(this.ui, actions);
+      } else if (this.screen === SCREENS.CHECKIN) {
+        this.checkinView.render(this.ui, actions);
+      }
+
+      // Modals & Mock Ad render strictly above base screen & intercept all underlying touches
+      this.modalsView.render(this.ui, actions);
+      this.ui.drawToast();
+      this.ui.drawMockAdOverlay(adManager);
+
+      this.world.markUIDirty();
+    }
+
     this.world.render({ mode: worldMode, shakeX: shake.x, shakeY: shake.y });
   }
 
