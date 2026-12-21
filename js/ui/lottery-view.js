@@ -1,5 +1,5 @@
 import { ECONOMY_CONFIG } from '../config/game-config';
-import { LOTTERY_SLOTS, getItemById, getTrailById, getVehicleById } from '../config/assets-catalog';
+import { LOTTERY_SLOTS, getItemById, getTrailById, getVehicleById, getVfxById } from '../config/assets-catalog';
 import { pickLotteryTaunt, pickLotteryWinTaunt } from '../config/taunts';
 import { renderTauntSlam, wrapTextLines } from './taunt-slam';
 import { storage } from '../core/storage';
@@ -10,6 +10,9 @@ function getSlotIconAssetKey(slot) {
   if (!slot) return null;
   if (slot.type === 'vehicle' && slot.vehicleId) return `icon_vehicle_${slot.vehicleId}`;
   if ((slot.type === 'trail' || slot.type === 'trial') && slot.trailId) return `icon_trail_${slot.trailId}`;
+  if ((slot.type === 'vfx' || slot.type === 'trial_vfx') && slot.vfxId) {
+    return getVfxById(slot.vfxId).particleKey;
+  }
   if (slot.type === 'item' && slot.itemId) return `icon_item_${slot.itemId}`;
   if (slot.id === 'slot_coins_lg') return 'icon_coin_lg';
   if (slot.type === 'coins') return 'icon_coin_sm';
@@ -123,7 +126,7 @@ function drawSlotSymbolGraphic(ctx, slot, cx, cy, size, highlight = false) {
     ctx.lineTo(r * 0.15, -1);
     ctx.closePath();
     ctx.fill();
-  } else if (slot.id === 'slot_ssr_rainbow' || slot.id === 'slot_trial_rainbow') {
+  } else if (slot.id === 'slot_ssr_trail_rainbow' || slot.id === 'slot_trial_rainbow') {
     // Luminous rainbow arcs
     const bands = ['#F43F5E', '#FACC15', '#4ADE80', '#38BDF8'];
     for (let i = 0; i < bands.length; i++) {
@@ -133,7 +136,7 @@ function drawSlotSymbolGraphic(ctx, slot, cx, cy, size, highlight = false) {
       ctx.lineWidth = 3;
       ctx.stroke();
     }
-  } else if (slot.id === 'slot_trial_flame') {
+  } else if (slot.id === 'slot_trial_vfx_flame' || slot.id === 'slot_ssr_vfx_flame' || slot.id === 'slot_ssr_trail_flame') {
     // Stylized flame
     ctx.fillStyle = '#FB923C';
     ctx.beginPath();
@@ -414,7 +417,11 @@ export class LotteryView {
     } else if (slot.type === 'trial') {
       storage.addTrialTrail(slot.trailId, slot.amount, true);
       const trail = getTrailById(slot.trailId);
-      this.wonOutcomeText = `获得「${trail.name}」体验 ×${slot.amount}`;
+      this.wonOutcomeText = `获得「${trail.name}」车辙体验 ×${slot.amount}`;
+    } else if (slot.type === 'trial_vfx') {
+      storage.addTrialVfx(slot.vfxId, slot.amount, true);
+      const vfx = getVfxById(slot.vfxId);
+      this.wonOutcomeText = `获得「${vfx.name}」拖尾体验 ×${slot.amount}`;
     } else if (slot.type === 'vehicle') {
       const v = getVehicleById(slot.vehicleId);
       const newlyUnlocked = storage.unlockVehicle(slot.vehicleId);
@@ -432,7 +439,7 @@ export class LotteryView {
       const t = getTrailById(slot.trailId);
       const newlyUnlocked = storage.unlockTrail(slot.trailId);
       if (newlyUnlocked) {
-        this.wonOutcomeText = `永久解锁限定特效「${t.name}」！`;
+        this.wonOutcomeText = `永久解锁限定车辙「${t.name}」！`;
       } else {
         this.wonIsDuplicate = true;
         storage.addCoins(slot.duplicateCoins || 320);
@@ -440,6 +447,19 @@ export class LotteryView {
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('trail', slot.trailId);
+      }
+    } else if (slot.type === 'vfx') {
+      const vfx = getVfxById(slot.vfxId);
+      const newlyUnlocked = storage.unlockVfx(slot.vfxId);
+      if (newlyUnlocked) {
+        this.wonOutcomeText = `永久解锁限定拖尾「${vfx.name}」！`;
+      } else {
+        this.wonIsDuplicate = true;
+        storage.addCoins(slot.duplicateCoins || 300);
+        this.wonOutcomeText = `已拥有「${vfx.name}」，自动折算 🪙 ${slot.duplicateCoins || 300}`;
+      }
+      if (this.worldSceneRef) {
+        this.worldSceneRef.setShowcaseItem('vfx', slot.vfxId);
       }
     }
   }
@@ -675,7 +695,7 @@ export class LotteryView {
     ctx.fillText('⚡ 霓虹幸运拉杆机 ⚡', w / 2, titleY);
     ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
     ctx.font = '600 12px sans-serif';
-    ctx.fillText('一拉 3×3 滚动 · 中排连线赢限定 UFO 与彩虹特效', w / 2, titleY + 26);
+    ctx.fillText('一拉 3×3 滚动 · 中排连线赢载具、车辙印与拖尾特效', w / 2, titleY + 26);
     ctx.restore();
 
     // === 3. 3x3 SLOT MACHINE CABINET + RIGHT PULL LEVER ===
@@ -1265,6 +1285,7 @@ export class LotteryView {
         onClick: () => {
           if (this.wonSlot.type === 'vehicle') storage.equipVehicle(this.wonSlot.vehicleId);
           if (this.wonSlot.type === 'trail') storage.equipTrail(this.wonSlot.trailId);
+          if (this.wonSlot.type === 'vfx') storage.equipVfx(this.wonSlot.vfxId);
           this.closeReveal();
           actions.onSSREquipped(this.wonSlot.label);
         },

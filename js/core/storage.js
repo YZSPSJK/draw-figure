@@ -18,15 +18,21 @@ function createDefaultState() {
     bestStars: {},
     ownedVehicles: ['desert_kart'],
     ownedTrails: ['sand_orange'],
+    ownedVfx: ['vfx_dust'],
     equippedVehicle: 'desert_kart',
     equippedTrail: 'sand_orange',
+    equippedVfx: 'vfx_dust',
     items: {
       drone: 2,
       ghostGuide: 1,
       wideWheel: 1,
+      radarPulse: 1,
+      shield: 1,
     },
     trialTrails: {}, // { trailId: remainingUses }
     activeTrialTrailId: null,
+    trialVfx: {}, // { vfxId: remainingUses }
+    activeTrialVfxId: null,
     checkin: {
       claimedDays: [], // 1..7
       lastClaimDate: '',
@@ -90,11 +96,20 @@ class StorageManager {
       writeRaw(def);
       return def;
     }
+    const ownedVfx = Array.isArray(saved.ownedVfx) && saved.ownedVfx.length > 0
+      ? saved.ownedVfx
+      : [...def.ownedVfx];
+    if (!ownedVfx.includes('vfx_dust')) ownedVfx.unshift('vfx_dust');
+    const equippedVfx = ownedVfx.includes(saved.equippedVfx) ? saved.equippedVfx : 'vfx_dust';
+
     return {
       ...def,
       ...saved,
+      ownedVfx,
+      equippedVfx,
       items: { ...def.items, ...(saved.items || {}) },
       trialTrails: { ...(saved.trialTrails || {}) },
+      trialVfx: { ...(saved.trialVfx || {}) },
       checkin: { ...def.checkin, ...(saved.checkin || {}) },
       daily: { ...def.daily, ...(saved.daily || {}) },
       settings: { ...def.settings, ...(saved.settings || {}) },
@@ -195,6 +210,38 @@ class StorageManager {
     return { trailId: active, remaining };
   }
 
+  addTrialVfx(vfxId, uses = 1, activate = true) {
+    this.state.trialVfx[vfxId] = (this.state.trialVfx[vfxId] || 0) + uses;
+    if (activate) {
+      this.state.activeTrialVfxId = vfxId;
+    }
+    this.save();
+  }
+
+  getEffectiveVfxId() {
+    const active = this.state.activeTrialVfxId;
+    if (active && (this.state.trialVfx[active] || 0) > 0) {
+      return { vfxId: active, isTrial: true, remaining: this.state.trialVfx[active] };
+    }
+    return { vfxId: this.state.equippedVfx || 'vfx_dust', isTrial: false, remaining: 0 };
+  }
+
+  consumeActiveVfxTrialIfAny() {
+    const active = this.state.activeTrialVfxId;
+    if (!active || (this.state.trialVfx[active] || 0) <= 0) {
+      this.state.activeTrialVfxId = null;
+      return null;
+    }
+    this.state.trialVfx[active] -= 1;
+    const remaining = this.state.trialVfx[active];
+    if (remaining <= 0) {
+      delete this.state.trialVfx[active];
+      this.state.activeTrialVfxId = null;
+    }
+    this.save();
+    return { vfxId: active, remaining };
+  }
+
   unlockVehicle(vehicleId) {
     if (this.state.ownedVehicles.includes(vehicleId)) return false;
     this.state.ownedVehicles.push(vehicleId);
@@ -205,6 +252,13 @@ class StorageManager {
   unlockTrail(trailId) {
     if (this.state.ownedTrails.includes(trailId)) return false;
     this.state.ownedTrails.push(trailId);
+    this.save();
+    return true;
+  }
+
+  unlockVfx(vfxId) {
+    if (this.state.ownedVfx.includes(vfxId)) return false;
+    this.state.ownedVfx.push(vfxId);
     this.save();
     return true;
   }
@@ -225,6 +279,21 @@ class StorageManager {
     }
     if ((this.state.trialTrails[trailId] || 0) > 0) {
       this.state.activeTrialTrailId = trailId;
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  equipVfx(vfxId) {
+    if (this.state.ownedVfx.includes(vfxId)) {
+      this.state.equippedVfx = vfxId;
+      this.state.activeTrialVfxId = null;
+      this.save();
+      return true;
+    }
+    if ((this.state.trialVfx[vfxId] || 0) > 0) {
+      this.state.activeTrialVfxId = vfxId;
       this.save();
       return true;
     }

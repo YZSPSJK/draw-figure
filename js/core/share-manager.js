@@ -43,6 +43,20 @@ export function decodeGhostPath(encoded) {
   }
 }
 
+const DEFAULT_SHARE_COVER = 'assets/ui/share_cover.jpg';
+
+function getDefaultShareCover() {
+  if (typeof wx !== 'undefined' && typeof wx.getFileSystemManager === 'function') {
+    try {
+      wx.getFileSystemManager().accessSync(DEFAULT_SHARE_COVER);
+      return DEFAULT_SHARE_COVER;
+    } catch (e) {
+      return '';
+    }
+  }
+  return '';
+}
+
 export function initWeChatShareMenu() {
   if (typeof wx === 'undefined') return;
   try {
@@ -53,14 +67,20 @@ export function initWeChatShareMenu() {
       });
     }
     if (wx.onShareAppMessage) {
-      wx.onShareAppMessage(() => ({
-        title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《寻迹漂移 3D》盲开一圈！',
-      }));
+      wx.onShareAppMessage(() => {
+        const cover = getDefaultShareCover();
+        return cover
+          ? { title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《寻迹漂移 3D》盲开一圈！', imageUrl: cover }
+          : { title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《寻迹漂移 3D》盲开一圈！' };
+      });
     }
     if (wx.onShareTimeline) {
-      wx.onShareTimeline(() => ({
-        title: '《寻迹漂移 3D》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！',
-      }));
+      wx.onShareTimeline(() => {
+        const cover = getDefaultShareCover();
+        return cover
+          ? { title: '《寻迹漂移 3D》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！', imageUrl: cover }
+          : { title: '《寻迹漂移 3D》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！' };
+      });
     }
   } catch (e) {
     console.warn('Init share menu failed:', e);
@@ -114,7 +134,7 @@ export function shareResultCard({ levelId, levelName, score, rankTitle, playerPo
     console.warn('Snapshot share image failed:', e);
   }
 
-  wx.shareAppMessage({ title, query, imageUrl });
+  wx.shareAppMessage({ title, query, imageUrl: imageUrl || getDefaultShareCover() });
 }
 
 export function shareLotterySSR({ rewardLabel, canvas }) {
@@ -140,5 +160,5 @@ export function shareLotterySSR({ rewardLabel, canvas }) {
   } catch (e) {
     console.warn('Snapshot SSR share failed:', e);
   }
-  wx.shareAppMessage({ title, imageUrl });
+  wx.shareAppMessage({ title, imageUrl: imageUrl || getDefaultShareCover() });
 }

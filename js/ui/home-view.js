@@ -1,5 +1,6 @@
 import { LEVELS } from '../config/levels';
 import { RELEASE_CONFIG } from '../config/release-config';
+import { assetLoader } from '../core/asset-loader';
 import { storage } from '../core/storage';
 
 export class HomeView {
@@ -68,26 +69,39 @@ export class HomeView {
       onClick: () => actions.onOpenAgeAdvisory(),
     });
 
-    // Title Banner (crisp stroked depth instead of expensive CPU shadowBlur)
-    const titleY = Math.max(topY + 68, h * 0.17);
+    // Title Banner (AI stylized art Logo with crisp stroked text fallback)
+    const titleY = Math.max(topY + 72, h * 0.17);
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const titleGrad = ctx.createLinearGradient(w * 0.2, titleY - 20, w * 0.8, titleY + 20);
-    titleGrad.addColorStop(0, '#FEF08A');
-    titleGrad.addColorStop(0.5, '#FB923C');
-    titleGrad.addColorStop(1, '#F472B6');
-    ctx.font = '900 38px sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.strokeText('寻迹漂移 3D', w / 2, titleY + 2);
-    ctx.fillStyle = titleGrad;
-    ctx.fillText('寻迹漂移 3D', w / 2, titleY);
+    const logoImg = assetLoader.getImage('ui_logo_title');
+    if (logoImg && logoImg.width > 0 && logoImg.height > 0) {
+      const maxLogoW = Math.min(316, w - 36);
+      const ratio = logoImg.height / logoImg.width;
+      const drawW = maxLogoW;
+      const drawH = Math.min(118, drawW * ratio);
+      const finalW = drawH / ratio;
+      ctx.drawImage(logoImg, (w - finalW) / 2, titleY - drawH / 2 - 4, finalW, drawH);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
+      ctx.font = '700 13px sans-serif';
+      ctx.fillText('高空记图 · 盲开绘线 · 航拍验收', w / 2, titleY + drawH / 2 + 8);
+    } else {
+      const titleGrad = ctx.createLinearGradient(w * 0.2, titleY - 20, w * 0.8, titleY + 20);
+      titleGrad.addColorStop(0, '#FEF08A');
+      titleGrad.addColorStop(0.5, '#FB923C');
+      titleGrad.addColorStop(1, '#F472B6');
+      ctx.font = '900 38px sans-serif';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.strokeText('寻迹漂移 3D', w / 2, titleY + 2);
+      ctx.fillStyle = titleGrad;
+      ctx.fillText('寻迹漂移 3D', w / 2, titleY);
 
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
-    ctx.font = '600 13px sans-serif';
-    ctx.fillText('高空记图 · 盲开绘线 · 航拍验收', w / 2, titleY + 34);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+      ctx.font = '600 13px sans-serif';
+      ctx.fillText('高空记图 · 盲开绘线 · 航拍验收', w / 2, titleY + 34);
+    }
     ctx.restore();
 
     // === PROMINENT HOMEPAGE 3x3 SLOT MACHINE ENTRY (Neon Pulsing Card) ===

@@ -9,6 +9,7 @@ export const ASSET_REGISTRY = {
   world_start_beacon: { path: 'assets/vfx/world/ring_start_beacon.png', priority: 1, group: 'core' },
   world_end_beacon: { path: 'assets/vfx/world/ring_end_beacon.png', priority: 2, group: 'game' },
   world_showcase_holo: { path: 'assets/vfx/world/showcase_holo_ring.png', priority: 2, group: 'lottery' },
+  world_mystery_box: { path: 'assets/vfx/world/box_mystery_question.png', priority: 1, group: 'core' },
 
   // === 2. 3D Trail & Particle VFX Sprites ===
   trail_chevron_energy: { path: 'assets/vfx/trails/trail_chevron_energy.png', priority: 1, group: 'core' },
@@ -25,11 +26,17 @@ export const ASSET_REGISTRY = {
   ui_shockwave_ring: { path: 'assets/vfx/ui/fx_shockwave_ring.png', priority: 2, group: 'lottery' },
   ui_light_pillar: { path: 'assets/vfx/ui/fx_light_pillar.png', priority: 2, group: 'lottery' },
   ui_lottery_bg: { path: 'assets/vfx/ui/bg_lottery_neon.jpg', priority: 2, group: 'lottery' },
+  ui_splat_ink: { path: 'assets/vfx/ui/fx_splat_ink.png', priority: 2, group: 'game' },
+  ui_poison_vignette: { path: 'assets/vfx/ui/fx_poison_vignette.png', priority: 2, group: 'game' },
+  ui_ice_vignette: { path: 'assets/vfx/ui/fx_ice_vignette.png', priority: 2, group: 'game' },
+  ui_logo_title: { path: 'assets/ui/logo_title.png', priority: 1, group: 'core' },
 
   // === 4. 2D Shop / Lottery / Check-in / Item Icons ===
   icon_item_drone: { path: 'assets/icons/items/icon_drone.png', priority: 2, group: 'icons' },
   icon_item_ghostGuide: { path: 'assets/icons/items/icon_ghost.png', priority: 2, group: 'icons' },
   icon_item_wideWheel: { path: 'assets/icons/items/icon_widewheel.png', priority: 2, group: 'icons' },
+  icon_item_radarPulse: { path: 'assets/icons/items/icon_radar_pulse.png', priority: 2, group: 'icons' },
+  icon_item_shield: { path: 'assets/icons/items/icon_shield.png', priority: 2, group: 'icons' },
   icon_coin_sm: { path: 'assets/icons/items/icon_coin_sm.png', priority: 2, group: 'icons' },
   icon_coin_lg: { path: 'assets/icons/items/icon_coin_lg.png', priority: 2, group: 'icons' },
 
@@ -46,6 +53,17 @@ export const ASSET_REGISTRY = {
   icon_trail_flame_scorch: { path: 'assets/icons/trails/icon_flame_scorch.png', priority: 2, group: 'icons' },
   icon_trail_rainbow_prism: { path: 'assets/icons/trails/icon_rainbow_prism.png', priority: 2, group: 'icons' },
   icon_trail_cyber_rune: { path: 'assets/icons/trails/icon_cyber_rune.png', priority: 2, group: 'icons' },
+
+  // === 5. Mystery Box Random Event Icons ===
+  icon_event_banana: { path: 'assets/icons/events/icon_event_banana.png', priority: 2, group: 'game' },
+  icon_event_mushroom: { path: 'assets/icons/events/icon_event_mushroom.png', priority: 2, group: 'game' },
+  icon_event_ink: { path: 'assets/icons/events/icon_event_ink.png', priority: 2, group: 'game' },
+  icon_event_chili: { path: 'assets/icons/events/icon_event_chili.png', priority: 2, group: 'game' },
+  icon_event_ice: { path: 'assets/icons/events/icon_event_ice.png', priority: 2, group: 'game' },
+
+  // === 6. Sprite Stacking (HD-Voxel) Demo Sheets ===
+  stack_vehicle_desert_kart: { path: 'assets/stacks/vehicles/desert_kart.png', priority: 1, group: 'core', pixelated: true },
+  stack_landmark_cactus: { path: 'assets/stacks/landmarks/cactus.png', priority: 1, group: 'core', pixelated: true },
 };
 
 function createNativeImage() {
@@ -168,8 +186,8 @@ class AssetLoader {
     let tex = this.textures[key];
     if (!tex) {
       tex = new THREE.Texture(entry.img);
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = meta.pixelated ? THREE.NearestFilter : THREE.LinearFilter;
+      tex.magFilter = meta.pixelated ? THREE.NearestFilter : THREE.LinearFilter;
       tex.generateMipmaps = false;
       if (meta.repeat || repeatX !== 1 || repeatY !== 1) {
         tex.wrapS = THREE.RepeatWrapping;

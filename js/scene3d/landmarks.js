@@ -1,10 +1,29 @@
 import THREE from '../libs/three';
+import { createSpriteStackGroup } from './sprite-stack';
+
+// Toggle for HD-Voxel Sprite Stacking demo (currently enabled on cactus landmark)
+export const USE_SPRITE_STACK_DEMO = true;
 
 function mat(color) {
   return new THREE.MeshLambertMaterial({ color });
 }
 
 function createCactus() {
+  if (USE_SPRITE_STACK_DEMO) {
+    // HD-Voxel Sprite-Stacked Desert Saguaro Cactus Demo (32x32x24 layers, 1 DrawCall, 2.9KB PNG!)
+    const g = createSpriteStackGroup({
+      assetKey: 'stack_landmark_cactus',
+      sliceCount: 24,
+      width: 2.45,
+      depth: 2.45,
+      height: 2.85,
+      subLayers: 2,
+      shadowRadiusX: 1.05,
+      shadowRadiusZ: 1.05,
+      shadowOpacity: 0.22,
+    });
+    return { mesh: g, update: null };
+  }
   const g = new THREE.Group();
   const green = mat('#2D936C');
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 2.7, 8), green);

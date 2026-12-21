@@ -5,6 +5,7 @@ import { assetLoader } from '../core/asset-loader';
 import { createVehicleMesh } from './vehicles';
 import { createLandmark } from './landmarks';
 import { HorizonGuideTrack, DynamicTrailRibbon } from './trails';
+import { MysteryBoxManager } from './mystery-boxes';
 
 function disposeObjectTree(obj) {
   if (!obj) return;
@@ -123,6 +124,36 @@ export class WorldScene {
     this.playerTrail = new DynamicTrailRibbon('sand_orange');
     this.scene.add(this.playerTrail.group);
 
+    this.mysteryBoxes = new MysteryBoxManager();
+    this.scene.add(this.mysteryBoxes.group);
+
+    // Translucent 3D protective shield dome/ring around player vehicle when Shield item is active
+    this.shieldAura = new THREE.Group();
+    const domeGeo = new THREE.SphereGeometry(1.75, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: '#22D3EE',
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+    domeMesh.position.y = 0.05;
+    const shieldRingGeo = new THREE.TorusGeometry(1.72, 0.07, 8, 32);
+    shieldRingGeo.rotateX(Math.PI / 2);
+    const shieldRingMat = new THREE.MeshBasicMaterial({
+      color: '#FACC15',
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const shieldRing = new THREE.Mesh(shieldRingGeo, shieldRingMat);
+    shieldRing.position.y = 0.22;
+    this.shieldAura.add(domeMesh, shieldRing);
+    this.shieldAura.visible = false;
+    this.scene.add(this.shieldAura);
+
     this.vehicleMesh = null;
     this.currentVehicleId = null;
 
@@ -130,8 +161,8 @@ export class WorldScene {
     this.showcaseScene = new THREE.Scene();
     this.showcaseScene.background = new THREE.Color('#0B0B1E');
     this.showcaseCamera = new THREE.PerspectiveCamera(44, screenWidth / screenHeight, 0.1, 80);
-    this.showcaseCamera.position.set(0, 2.8, 6.0);
-    this.showcaseCamera.lookAt(0, 0.8, 0);
+    this.showcaseCamera.position.set(0, 3.6, 5.6);
+    this.showcaseCamera.lookAt(0, 0.7, 0);
 
     const scHemi = new THREE.HemisphereLight('#E0E7FF', '#4C1D95', 1.1);
     const scKey = new THREE.DirectionalLight('#FFD700', 1.25);
@@ -180,6 +211,12 @@ export class WorldScene {
 
     this.showcaseTarget = null;
     this.showcaseTrailRing = null;
+    this.showcaseIsVfx = false;
+    this.showcaseSparkAccum = 0;
+    this.showcaseYaw = 0.6;
+    this.showcasePitch = 0.56; // ~32 deg elevation
+    this.showcaseYawVel = 0;
+    this.showcaseAutoSpinSpeed = 0.55;
 
     // 3. Fullscreen 2D UI Overlay Quad (composited over WebGL)
     this.uiScene = new THREE.Scene();
@@ -191,6 +228,12 @@ export class WorldScene {
     this.camPos = new THREE.Vector3(0, 48, 4);
     this.camLook = new THREE.Vector3(0, 0, 0);
     this.homeOrbitAngle = 0;
+
+    // Live 3D Trail Effect Preview state (supports 'chase' gameplay view & 'result' half-speed view)
+    this.trailPreviewPhase = 0;
+    this.trailPreviewTime = 0;
+    this.trailPreviewCamMode = 'chase';
+    this.trailPreviewCamBlend = 1;
   }
 
   attachUICanvas(uiCanvas) {
@@ -236,17 +279,19 @@ export class WorldScene {
       disposeObjectTree(this.showcaseTrailRing.group);
       this.showcaseTrailRing = null;
     }
+    this.showcaseIsVfx = false;
+    this.showcaseSparkAccum = 0;
     if (kind === 'vehicle') {
       this.showcaseTarget = createVehicleMesh(id);
-      this.showcaseTarget.scale.set(1.15, 1.15, 1.15);
+      this.showcaseTarget.scale.set(1.0, 1.0, 1.0);
       this.showcasePedestal.add(this.showcaseTarget);
     } else if (kind === 'trail') {
-      // Show default kart orbiting with glowing preview trail ring
+      // Show default kart orbiting with glowing preview ground trail ring
       this.showcaseTarget = createVehicleMesh('desert_kart');
       this.showcaseTarget.scale.set(0.85, 0.85, 0.85);
       this.showcasePedestal.add(this.showcaseTarget);
 
-      const trailRibbon = new DynamicTrailRibbon(id, 0.44);
+      const trailRibbon = new DynamicTrailRibbon(id, 0.44, 'vfx_dust');
       trailRibbon.stride = 0.62;
       trailRibbon.blockLength = 0.38;
       for (let i = 0; i < 16; i++) {
@@ -259,10 +304,21 @@ export class WorldScene {
       trailRibbon.rebuildVertices(2.5, false, true);
       this.showcaseTrailRing = trailRibbon;
       this.showcasePedestal.add(trailRibbon.group);
+    } else if (kind === 'vfx') {
+      // Show kart with live erupting tail VFX particles around turntable
+      this.showcaseIsVfx = true;
+      this.showcaseTarget = createVehicleMesh('desert_kart');
+      this.showcaseTarget.scale.set(0.92, 0.92, 0.92);
+      this.showcasePedestal.add(this.showcaseTarget);
+
+      const vfxRibbon = new DynamicTrailRibbon('sand_orange', 0.32, id);
+      vfxRibbon.reset();
+      this.showcaseTrailRing = vfxRibbon;
+      this.showcasePedestal.add(vfxRibbon.group);
     }
   }
 
-  loadLevel(level, { vehicleId, trailId, wideWheel = false, ghostPoints = null }) {
+  loadLevel(level, { vehicleId, trailId, vfxId = 'vfx_dust', wideWheel = false, ghostPoints = null }) {
     // Clear and dispose old level meshes to prevent WebGL memory leaks across sessions
     while (this.levelGroup.children.length > 0) {
       const child = this.levelGroup.children[0];
@@ -362,13 +418,16 @@ export class WorldScene {
       if (built.update) this.landmarkUpdaters.push(built.update);
     }
 
+    // Floating Mario-Kart-style "?" Mystery Boxes along track
+    this.mysteryBoxes.spawnForLevel(level);
+
     // Vehicle & player trail
     this.setVehicle(vehicleId);
     this.vehicleMesh.position.set(level.startPoint.x, 0, level.startPoint.z);
     this.vehicleMesh.rotation.set(0, level.startHeading, 0);
 
     const trailWidth = wideWheel ? 1.26 : 1.04;
-    this.playerTrail.setTrailStyle(trailId, trailWidth);
+    this.playerTrail.setTrailStyle(trailId, trailWidth, vfxId);
     this.playerTrail.reset();
     this.playerTrail.pushPoint(level.startPoint.x, level.startPoint.z, 0, level.startHeading, true);
 
@@ -514,8 +573,19 @@ export class WorldScene {
     this.targetRibbon.setVisibleOpacity(opacity);
   }
 
-  updateWorld(dt, nowSec, { carPos, heading, speed, steerVisual, trailFadeMode, revealAllTrail }) {
+  updateWorld(dt, nowSec, {
+    carPos,
+    heading,
+    speed,
+    steerVisual,
+    trailFadeMode,
+    revealAllTrail,
+    shieldActive = false,
+    spinAngleOffset = 0,
+    iceDriftActive = false,
+  }) {
     for (const fn of this.landmarkUpdaters) fn(dt);
+    this.mysteryBoxes.update(dt, nowSec);
     if (this.startRing) {
       this.startRing.rotation.y += dt * 0.65;
       const pulse = 1 + 0.06 * Math.sin(nowSec * 3.8);
@@ -532,9 +602,20 @@ export class WorldScene {
     if (this.vehicleMesh && carPos) {
       this.vehicleMesh.position.x = carPos.x;
       this.vehicleMesh.position.z = carPos.z;
-      this.vehicleMesh.rotation.y = heading;
+      // Add dramatic banana-spin visual yaw or subtle ice slip fishtail
+      const iceYaw = iceDriftActive ? -steerVisual * 0.28 : 0;
+      this.vehicleMesh.rotation.y = heading + spinAngleOffset + iceYaw;
       if (this.vehicleMesh.userData.updateAnim) {
         this.vehicleMesh.userData.updateAnim(dt, speed, steerVisual);
+      }
+      if (this.shieldAura) {
+        this.shieldAura.visible = Boolean(shieldActive);
+        if (shieldActive) {
+          this.shieldAura.position.set(carPos.x, 0, carPos.z);
+          this.shieldAura.rotation.y += dt * 1.8;
+          const sp = 1 + 0.04 * Math.sin(nowSec * 5.0);
+          this.shieldAura.scale.set(sp, sp, sp);
+        }
       }
       // Keep ground centered under car so desert feels genuinely infinite
       this.ground.position.x = Math.round(carPos.x / 6) * 6;
@@ -559,14 +640,194 @@ export class WorldScene {
     if (this.endRing) {
       this.endRing.rotation.y -= dt * 0.85;
     }
+    this.mysteryBoxes.update(dt, this.homeOrbitAngle * 3.5);
+    if (this.shieldAura) this.shieldAura.visible = false;
     for (const fn of this.landmarkUpdaters) fn(dt);
     if (this.vehicleMesh && this.vehicleMesh.userData.updateAnim) {
       this.vehicleMesh.userData.updateAnim(dt, 4.5, 0.2);
     }
   }
 
-  updateShowcase(dt, nowSec) {
-    this.showcasePedestal.rotation.y += dt * 1.15;
+  resetShowcaseOrbit({ yaw = 0.65, pitch = 0.58, autoSpinSpeed = 0 } = {}) {
+    this.showcaseYaw = yaw;
+    this.showcasePitch = pitch;
+    this.showcaseYawVel = 0;
+    this.showcaseAutoSpinSpeed = autoSpinSpeed;
+    this.showcasePedestal.rotation.y = this.showcaseYaw;
+    this.applyShowcaseCameraPose();
+  }
+
+  dragShowcaseOrbit(dx, _dy) {
+    // Horizontal 360° orbit ONLY (vertical pitch locked so sprite-stacking layers always stay solid)
+    const yawStep = dx * 0.013;
+    this.showcaseYaw += yawStep;
+    this.showcaseYawVel = Math.max(-6, Math.min(6, yawStep * 48));
+    this.showcasePedestal.rotation.y = this.showcaseYaw;
+    this.applyShowcaseCameraPose();
+  }
+
+  applyShowcaseCameraPose() {
+    // Dynamically fit entire vehicle + turntable cleanly across narrow portrait screens
+    const aspect = this.screenWidth / Math.max(1, this.screenHeight);
+    const vTan = Math.tan((this.showcaseCamera.fov * Math.PI) / 360);
+    const hTan = vTan * aspect;
+    const dist = Math.max(8.2, 2.75 / Math.max(0.15, hTan));
+    const y = 0.55 + Math.sin(this.showcasePitch) * dist;
+    const z = Math.cos(this.showcasePitch) * dist;
+    this.showcaseCamera.position.set(0, y, z);
+    this.showcaseCamera.lookAt(0, 0.55, 0);
+  }
+
+  evalTrailPreviewPose(phase, angularRate) {
+    // Wide figure-8 desert drift loop so both Chase View and Result View look authentic
+    const rx = 16.5;
+    const rz = 10.5;
+    const x = Math.sin(phase) * rx;
+    const z = Math.sin(phase * 2) * rz;
+    const vx = Math.cos(phase) * rx;
+    const vz = Math.cos(phase * 2) * 2 * rz;
+    const ax = -Math.sin(phase) * rx;
+    const az = -Math.sin(phase * 2) * 4 * rz;
+    const heading = Math.atan2(vx, vz);
+    const speed = Math.hypot(vx, vz) * angularRate;
+    const v2 = vx * vx + vz * vz + 1;
+    const curv = (vx * az - vz * ax) / Math.pow(v2, 1.5);
+    const steerVisual = Math.max(-1, Math.min(1, curv * 12));
+    return { x, z, heading, speed, steerVisual };
+  }
+
+  getTrailPreviewResultPose() {
+    const aspect = this.screenWidth / Math.max(1, this.screenHeight);
+    const vTan = Math.tan((this.camera.fov * Math.PI) / 360);
+    const hTan = vTan * aspect;
+    const hNeedX = (19.5 * 1.25) / Math.max(0.22, hTan);
+    const hNeedZ = (14.5 * 1.65) / Math.max(0.35, vTan);
+    const height = Math.max(48, hNeedX, hNeedZ);
+    return {
+      pos: new THREE.Vector3(0, height, height * 0.04),
+      look: new THREE.Vector3(0, 0, 2.2), // Frame loop slightly above bottom shop card
+    };
+  }
+
+  startTrailPreview({ vehicleId, trailId, vfxId = 'vfx_dust' }) {
+    // Clear level landmarks & mystery boxes so desert stage showcases the trail cleanly
+    while (this.levelGroup.children.length > 0) {
+      const child = this.levelGroup.children[0];
+      this.levelGroup.remove(child);
+      disposeObjectTree(child);
+    }
+    this.landmarkUpdaters = [];
+    this.targetRibbon = null;
+    this.ghostRibbon = null;
+    this.startRing = null;
+    this.endRing = null;
+    this.mysteryBoxes.clear();
+    if (this.shieldAura) this.shieldAura.visible = false;
+
+    this.ground.rotation.z = 0;
+    this.ground.position.set(0, 0, 0);
+
+    // Add a few tasteful desert cacti well outside the figure-8 loop for spatial depth
+    const decorSpots = [
+      { type: 'cactus', x: -25, z: -14, scale: 1.15, rotation: 0.4 },
+      { type: 'cactus', x: 25, z: -13, scale: 1.05, rotation: 1.8 },
+      { type: 'cactus', x: -24, z: 15, scale: 1.0, rotation: 2.5 },
+      { type: 'cactus', x: 24, z: 14, scale: 1.2, rotation: 0.9 },
+      { type: 'rock', x: 0, z: -20, scale: 1.1, rotation: 0.6 },
+      { type: 'rock', x: 0, z: 20, scale: 1.0, rotation: 2.1 },
+    ];
+    for (const lm of decorSpots) {
+      const built = createLandmark(lm);
+      this.levelGroup.add(built.mesh);
+      if (built.update) this.landmarkUpdaters.push(built.update);
+    }
+
+    this.setVehicle(vehicleId);
+    this.playerTrail.setTrailStyle(trailId, 1.08, vfxId);
+    this.playerTrail.reset();
+
+    this.trailPreviewPhase = 0.25;
+    this.trailPreviewTime = 0;
+    this.trailPreviewCamMode = 'chase';
+    this.trailPreviewCamBlend = 1;
+
+    // Pre-seed a crisp initial ribbon behind the kart so frame 1 already showcases the trail!
+    const seedCount = 46;
+    const seedSpan = 1.85;
+    for (let i = seedCount; i >= 0; i--) {
+      const ph = this.trailPreviewPhase - (i / seedCount) * seedSpan;
+      const pose = this.evalTrailPreviewPose(ph, 0.52);
+      this.playerTrail.pushPoint(pose.x, pose.z, -i * 0.04, pose.heading, i === seedCount);
+    }
+    this.playerTrail.rebuildVertices(0, false, true);
+
+    const startPose = this.evalTrailPreviewPose(this.trailPreviewPhase, 0.52);
+    this.vehicleMesh.position.set(startPose.x, 0, startPose.z);
+    this.vehicleMesh.rotation.set(0, startPose.heading, 0);
+
+    this.setFogOpen();
+    this.setCameraChase({ x: startPose.x, z: startPose.z }, startPose.heading);
+  }
+
+  updateTrailPreview(dt, { cameraMode = 'chase' } = {}) {
+    if (cameraMode !== this.trailPreviewCamMode) {
+      this.trailPreviewCamMode = cameraMode;
+      this.trailPreviewCamBlend = 0;
+    }
+
+    // Settlement view runs at EXACTLY half speed (0.5x) of gameplay chase view!
+    const angularRate = cameraMode === 'result' ? 0.26 : 0.52;
+    this.trailPreviewPhase += dt * angularRate;
+    this.trailPreviewTime += dt;
+
+    const pose = this.evalTrailPreviewPose(this.trailPreviewPhase, angularRate);
+    if (this.vehicleMesh) {
+      this.vehicleMesh.position.x = pose.x;
+      this.vehicleMesh.position.z = pose.z;
+      this.vehicleMesh.rotation.y = pose.heading;
+      if (this.vehicleMesh.userData.updateAnim) {
+        this.vehicleMesh.userData.updateAnim(dt, pose.speed, pose.steerVisual);
+      }
+    }
+
+    this.playerTrail.pushPoint(pose.x, pose.z, this.trailPreviewTime, pose.heading);
+    // Keep a generous rolling loop tail (~100 blocks) so preview runs smoothly forever
+    while (this.playerTrail.blocks.length > 100) {
+      this.playerTrail.blocks.shift();
+    }
+    this.playerTrail.updateSparks(dt);
+    this.playerTrail.rebuildVertices(this.trailPreviewTime, false, true);
+
+    const targetPose = cameraMode === 'result'
+      ? this.getTrailPreviewResultPose()
+      : this.getChasePose({ x: pose.x, z: pose.z }, pose.heading);
+
+    if (this.trailPreviewCamBlend < 1) {
+      this.trailPreviewCamBlend = Math.min(1, this.trailPreviewCamBlend + dt * 3.0);
+      const lerpAlpha = Math.min(1, dt * 8.5 + this.trailPreviewCamBlend * 0.25);
+      this.camPos.lerp(targetPose.pos, lerpAlpha);
+      this.camLook.lerp(targetPose.look, lerpAlpha);
+    } else {
+      this.camPos.copy(targetPose.pos);
+      this.camLook.copy(targetPose.look);
+    }
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  updateShowcase(dt, nowSec, { isDragging = false } = {}) {
+    if (!isDragging) {
+      if (Math.abs(this.showcaseYawVel) > 0.04) {
+        this.showcaseYaw += this.showcaseYawVel * dt;
+        this.showcaseYawVel *= Math.exp(-dt * 4.5);
+      } else {
+        this.showcaseYawVel = 0;
+        this.showcaseYaw += dt * this.showcaseAutoSpinSpeed;
+      }
+    }
+    this.showcasePedestal.rotation.y = this.showcaseYaw;
+    this.applyShowcaseCameraPose();
+
     if (this.showcaseHoloRing) {
       this.showcaseHoloRing.visible = Boolean(this.showcaseHoloRing.material.map);
       this.showcaseHoloRing.rotation.y -= dt * 0.75;
@@ -575,6 +836,14 @@ export class WorldScene {
       this.showcaseTarget.userData.updateAnim(dt, 5.5, 0);
     }
     if (this.showcaseTrailRing) {
+      if (this.showcaseIsVfx) {
+        this.showcaseSparkAccum += dt;
+        if (this.showcaseSparkAccum >= 0.06) {
+          this.showcaseSparkAccum = 0;
+          this.showcaseTrailRing.emitSparksAt(0, 0, 0, 1);
+        }
+        this.showcaseTrailRing.updateSparks(dt);
+      }
       this.showcaseTrailRing.rebuildVertices(nowSec, false, true);
     }
   }

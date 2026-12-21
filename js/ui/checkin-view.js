@@ -1,10 +1,11 @@
-import { CHECKIN_REWARDS } from '../config/assets-catalog';
+import { CHECKIN_REWARDS, getVfxById } from '../config/assets-catalog';
 import { assetLoader } from '../core/asset-loader';
 import { storage } from '../core/storage';
 
 function getCheckinIconKey(r) {
   if (r.type === 'item') return `icon_item_${r.itemId}`;
   if (r.type === 'trial' || r.type === 'bundle') return `icon_trail_${r.trailId}`;
+  if (r.type === 'trial_vfx' || r.type === 'bundle_vfx') return getVfxById(r.vfxId).particleKey;
   if (r.type === 'coins') return r.amount >= 200 ? 'icon_coin_lg' : 'icon_coin_sm';
   return null;
 }
@@ -26,7 +27,12 @@ export function grantCheckinReward(reward, multiplier = 1) {
   if (reward.type === 'bundle') {
     storage.addTrialTrail(reward.trailId, reward.trialAmount * m, true);
     storage.addCoins(reward.coins * m);
-    return `获得 烈焰体验×${reward.trialAmount * m} + 金币×${reward.coins * m}`;
+    return `获得 烈焰车辙×${reward.trialAmount * m} + 金币×${reward.coins * m}`;
+  }
+  if (reward.type === 'bundle_vfx') {
+    storage.addTrialVfx(reward.vfxId, reward.trialAmount * m, true);
+    storage.addCoins(reward.coins * m);
+    return `获得 炽焰拖尾×${reward.trialAmount * m} + 金币×${reward.coins * m}`;
   }
   return '领取成功';
 }
@@ -62,7 +68,7 @@ export class CheckinView {
     ctx.fillText('📅 7 日签到豪礼', w / 2, safeTop + 62);
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 13px sans-serif';
-    ctx.fillText('次日送彩虹轨迹体验 · 第7天送烈焰体验+海量金币', w / 2, safeTop + 90);
+    ctx.fillText('次日送彩虹车辙体验 · 第7天送炽焰拖尾体验+海量金币', w / 2, safeTop + 90);
 
     const claimed = storage.state.checkin.claimedDays;
     const nextDay = storage.getNextCheckinDay();

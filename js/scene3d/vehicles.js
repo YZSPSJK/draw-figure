@@ -1,5 +1,9 @@
 import THREE from '../libs/three';
 import { getVehicleById } from '../config/assets-catalog';
+import { createSpriteStackGroup } from './sprite-stack';
+
+// Toggle for HD-Voxel Sprite Stacking demo (currently enabled on desert_kart)
+export const USE_SPRITE_STACK_DEMO = true;
 
 function mat(hex, emissive = 0x000000, emissiveIntensity = 0) {
   return new THREE.MeshLambertMaterial({
@@ -47,6 +51,7 @@ export function createVehicleMesh(vehicleId) {
   const wheels = [];
   let hoverMode = false;
   let glowRing = null;
+  let stackBody = null;
 
   // Vehicle faces +Z in local coordinates (matching heading atan2(dx, dz))
   if (spec.style === 'ufo') {
@@ -154,6 +159,21 @@ export function createVehicleMesh(vehicleId) {
 
     addWheels(root, wheels, [[-0.5, 0.3, 0.65], [0.5, 0.3, 0.65], [-0.5, 0.3, -0.65], [0.5, 0.3, -0.65]], 0.3, 0.2, '#FEF08A');
     addDriver(root, '#F97316', '#0F172A', 0.85, -0.1);
+  } else if (USE_SPRITE_STACK_DEMO) {
+    // HD-Voxel Sprite-Stacked Desert Kart Demo (32x40x20 layers x 6 forward-rolling wheel frames, 1 DrawCall!)
+    stackBody = createSpriteStackGroup({
+      assetKey: 'stack_vehicle_desert_kart',
+      sliceCount: 20,
+      frameCount: 6,
+      width: 2.05,
+      depth: 2.56,
+      height: 1.32,
+      subLayers: 2,
+      shadowRadiusX: 1.05,
+      shadowRadiusZ: 1.32,
+      shadowOpacity: 0.28,
+    });
+    root.add(stackBody);
   } else {
     // Classic Desert Kart (original low-poly design)
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.34, 1.92), mat(spec.primaryColor));
@@ -188,11 +208,22 @@ export function createVehicleMesh(vehicleId) {
   root.add(arrow);
 
   let animTime = 0;
+  let wheelAnimCursor = 0;
   root.userData.updateAnim = (dt, speed, steerVisual = 0) => {
     animTime += dt;
     if (hoverMode) {
       root.position.y = Math.sin(animTime * 4.2) * 0.12;
       if (glowRing) glowRing.rotation.z += dt * 3.5;
+    } else if (stackBody) {
+      // Advance 6-frame pixel wheel forward-rolling animation proportional to speed + subtle engine bounce
+      if (speed > 0.2) {
+        wheelAnimCursor += speed * dt * 3.2;
+        if (stackBody.userData.setAnimFrame) {
+          stackBody.userData.setAnimFrame(Math.floor(wheelAnimCursor));
+        }
+      }
+      const moveFactor = Math.min(1, speed / 6);
+      root.position.y = moveFactor * Math.abs(Math.sin(animTime * 18)) * 0.045;
     } else {
       root.position.y = 0;
       const wheelSpin = speed * dt * 2.4;

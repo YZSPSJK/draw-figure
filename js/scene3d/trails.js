@@ -1,79 +1,10 @@
 import THREE from '../libs/three';
-import { getTrailById } from '../config/assets-catalog';
+import { getTrailById, getVfxById } from '../config/assets-catalog';
 import { assetLoader } from '../core/asset-loader';
 
 const MAX_TREAD_BLOCKS = 480;
 const VERTS_PER_QUAD = 4;
 const INDICES_PER_QUAD = 6;
-
-const PARTICLE_PRESETS = {
-  solid: {
-    key: 'particle_dust',
-    fallback: null,
-    size: 1.45,
-    tint: '#F5E2C4',
-    opacity: 0.72,
-    life: 0.68,
-    vyMin: 0.35,
-    vyMax: 0.85,
-    spread: 0.9,
-  },
-  glow: {
-    key: 'particle_glow_orb',
-    fallback: null,
-    size: 1.05,
-    tint: '#99F6E4',
-    opacity: 0.92,
-    life: 0.56,
-    vyMin: 0.75,
-    vyMax: 1.45,
-    spread: 1.2,
-  },
-  sparkle: {
-    key: 'particle_sakura_petal',
-    fallback: null,
-    size: 1.18,
-    tint: '#FFFFFF',
-    opacity: 0.96,
-    life: 0.88,
-    vyMin: 0.7,
-    vyMax: 1.45,
-    spread: 1.75,
-  },
-  flame: {
-    key: 'particle_flame_ember',
-    fallback: null,
-    size: 1.38,
-    tint: '#FFFFFF',
-    opacity: 0.95,
-    life: 0.54,
-    vyMin: 1.0,
-    vyMax: 1.85,
-    spread: 1.1,
-  },
-  rainbow: {
-    key: 'particle_star_spark',
-    fallback: 'particle_glow_orb',
-    size: 1.25,
-    tint: '#FFFFFF',
-    opacity: 0.96,
-    life: 0.68,
-    vyMin: 0.85,
-    vyMax: 1.6,
-    spread: 1.5,
-  },
-  rune: {
-    key: 'particle_cyber_rune',
-    fallback: null,
-    size: 1.28,
-    tint: '#FFFFFF',
-    opacity: 0.95,
-    life: 0.72,
-    vyMin: 0.75,
-    vyMax: 1.45,
-    spread: 1.25,
-  },
-};
 
 function hslToRgb(h, s, l) {
   const c = (1 - Math.abs(2 * l - 1)) * s;
@@ -369,10 +300,11 @@ export class HorizonGuideTrack {
   }
 }
 
-// Player's live trail: textured tread/energy decals + per-style AI VFX particle sprites
+// Player's live trail: decoupled Ground Trail Mark (车辙印) + Rear-Wheel Particle VFX (拖尾特效)
 export class DynamicTrailRibbon {
-  constructor(trailId = 'sand_orange', width = 1.12) {
+  constructor(trailId = 'sand_orange', width = 1.12, vfxId = 'vfx_dust') {
     this.trailSpec = getTrailById(trailId);
+    this.vfxSpec = getVfxById(vfxId);
     this.width = width;
     this.blockLength = 0.76;
     this.stride = 1.16;
@@ -430,12 +362,12 @@ export class DynamicTrailRibbon {
     this.group.add(this.mesh);
     this.group.add(this.sparks);
     this.sparkCursor = 0;
-    this.activePreset = PARTICLE_PRESETS.solid;
 
-    this.applyTrailMaterials();
+    this.applyTrailMaterial();
+    this.applyVfxMaterial();
   }
 
-  applyTrailMaterials() {
+  applyTrailMaterial() {
     const style = this.trailSpec.style || 'solid';
     const trailTexKey = style === 'solid' ? 'trail_tread_sand' : 'trail_chevron_energy';
     const trailTex = assetLoader.getTexture(trailTexKey, {
@@ -449,21 +381,22 @@ export class DynamicTrailRibbon {
     this.material.map = trailTex || null;
     this.material.opacity = style === 'solid' ? 0.94 : 0.97;
     this.material.needsUpdate = true;
+  }
 
-    const preset = PARTICLE_PRESETS[style] || PARTICLE_PRESETS.solid;
-    this.activePreset = preset;
-    const sparkTex = assetLoader.getTextureWithFallback(preset.key, preset.fallback, {
+  applyVfxMaterial() {
+    const vfx = this.vfxSpec || getVfxById('vfx_dust');
+    const sparkTex = assetLoader.getTextureWithFallback(vfx.particleKey, vfx.fallbackKey, {
       onReady: (tex) => {
-        if (this.activePreset === preset) {
+        if (this.vfxSpec === vfx) {
           this.sparkMat.map = tex;
           this.sparkMat.needsUpdate = true;
         }
       },
     });
     this.sparkMat.map = sparkTex || null;
-    this.sparkMat.color.set(preset.tint);
-    this.sparkMat.size = preset.size;
-    this.sparkMat.opacity = preset.opacity;
+    this.sparkMat.color.set(vfx.tint || '#FFFFFF');
+    this.sparkMat.size = vfx.size || 1.25;
+    this.sparkMat.opacity = vfx.opacity != null ? vfx.opacity : 0.92;
     this.sparkMat.needsUpdate = true;
     this.sparks.visible = true;
   }
@@ -472,11 +405,45 @@ export class DynamicTrailRibbon {
     return true;
   }
 
-  setTrailStyle(trailId, width = 1.12) {
-    this.trailSpec = getTrailById(trailId);
+  setTrailStyle(trailId, width = 1.12, vfxId = null) {
+    if (trailId) {
+      this.trailSpec = getTrailById(trailId);
+    }
     this.width = width;
-    this.applyTrailMaterials();
+    this.applyTrailMaterial();
+    if (vfxId) {
+      this.vfxSpec = getVfxById(vfxId);
+      this.applyVfxMaterial();
+    }
     this.rebuildVertices(0, false, true);
+  }
+
+  setVfxStyle(vfxId) {
+    this.vfxSpec = getVfxById(vfxId);
+    this.applyVfxMaterial();
+  }
+
+  emitSparksAt(x, z, fx, fz) {
+    if (!this.hasParticles()) return;
+    const vfx = this.vfxSpec || getVfxById('vfx_dust');
+    const rx = -fz;
+    const rz = fx;
+    // Emit symmetrically from BOTH left & right rear tires!
+    const wheelSides = [-0.56, 0.56];
+    for (let b = 0; b < wheelSides.length; b++) {
+      const side = wheelSides[b];
+      const idx = this.sparkCursor % this.sparkCount;
+      this.sparkCursor += 1;
+      const m = this.sparkMeta[idx];
+      m.life = vfx.life * (0.8 + Math.random() * 0.4);
+      m.maxLife = m.life;
+      m.vx = (Math.random() - 0.5) * vfx.spread - fx * 0.55 + rx * side * 0.3;
+      m.vy = vfx.vyMin + Math.random() * (vfx.vyMax - vfx.vyMin);
+      m.vz = (Math.random() - 0.5) * vfx.spread - fz * 0.55 + rz * side * 0.3;
+      this.sparkPos[idx * 3] = x - fx * 0.72 + rx * side + (Math.random() - 0.5) * 0.2;
+      this.sparkPos[idx * 3 + 1] = 0.28;
+      this.sparkPos[idx * 3 + 2] = z - fz * 0.72 + rz * side + (Math.random() - 0.5) * 0.2;
+    }
   }
 
   reset() {
@@ -513,29 +480,12 @@ export class DynamicTrailRibbon {
 
     this.blocks.push({ x, z, fx, fz, t: nowSec });
     this.lastBlockPos = { x, z };
-
-    if (this.hasParticles()) {
-      const preset = this.activePreset || PARTICLE_PRESETS.solid;
-      const burstCount = this.trailSpec.style === 'solid' ? 1 : 2;
-      for (let b = 0; b < burstCount; b++) {
-        const idx = this.sparkCursor % this.sparkCount;
-        this.sparkCursor += 1;
-        const m = this.sparkMeta[idx];
-        m.life = preset.life * (0.8 + Math.random() * 0.4);
-        m.maxLife = m.life;
-        m.vx = (Math.random() - 0.5) * preset.spread - fx * 0.45;
-        m.vy = preset.vyMin + Math.random() * (preset.vyMax - preset.vyMin);
-        m.vz = (Math.random() - 0.5) * preset.spread - fz * 0.45;
-        this.sparkPos[idx * 3] = x - fx * 0.5 + (Math.random() - 0.5) * 0.55;
-        this.sparkPos[idx * 3 + 1] = 0.34;
-        this.sparkPos[idx * 3 + 2] = z - fz * 0.5 + (Math.random() - 0.5) * 0.55;
-      }
-    }
+    this.emitSparksAt(x, z, fx, fz);
   }
 
   updateSparks(dt) {
     if (!this.sparks.visible) return;
-    const style = this.trailSpec.style;
+    const gravity = (this.vfxSpec && this.vfxSpec.gravity) || 0;
     for (let i = 0; i < this.sparkCount; i++) {
       const m = this.sparkMeta[i];
       if (m.life > 0) {
@@ -543,8 +493,8 @@ export class DynamicTrailRibbon {
         this.sparkPos[i * 3] += m.vx * dt;
         this.sparkPos[i * 3 + 1] += m.vy * dt;
         this.sparkPos[i * 3 + 2] += m.vz * dt;
-        if (style === 'sparkle') {
-          m.vy -= 0.7 * dt;
+        if (gravity > 0) {
+          m.vy -= gravity * dt;
         }
       } else {
         this.sparkPos[i * 3 + 1] = -999;
@@ -554,6 +504,11 @@ export class DynamicTrailRibbon {
   }
 
   rebuildVertices(nowSec, fadeMode = false, revealAll = false) {
+    if (this.vfxSpec && this.vfxSpec.rainbowTint) {
+      const rgb = hslToRgb((nowSec * 0.35) % 1, 0.9, 0.72);
+      this.sparkMat.color.setRGB(rgb[0], rgb[1], rgb[2]);
+    }
+
     const count = this.blocks.length;
     if (count === 0) {
       this.geometry.setDrawRange(0, 0);
@@ -564,11 +519,6 @@ export class DynamicTrailRibbon {
     const glowCol = new THREE.Color(this.trailSpec.glowColor);
     const style = this.trailSpec.style;
     const isSolid = style === 'solid';
-
-    if (style === 'rainbow') {
-      const rgb = hslToRgb((nowSec * 0.35) % 1, 0.9, 0.72);
-      this.sparkMat.color.setRGB(rgb[0], rgb[1], rgb[2]);
-    }
 
     for (let i = 0; i < count; i++) {
       const blk = this.blocks[i];

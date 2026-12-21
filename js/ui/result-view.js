@@ -1,4 +1,4 @@
-import { getTrailById } from '../config/assets-catalog';
+import { getTrailById, getVfxById } from '../config/assets-catalog';
 import { renderTauntSlam, wrapTextLines } from './taunt-slam';
 
 export class ResultView {
@@ -107,11 +107,12 @@ export class ResultView {
     const infoY = panelY + 22;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    if (runner.droppedTrialId) {
-      const tSpec = getTrailById(runner.droppedTrialId);
+    if (runner.droppedTrial) {
+      const isVfx = runner.droppedTrial.kind === 'vfx';
+      const spec = isVfx ? getVfxById(runner.droppedTrial.id) : getTrailById(runner.droppedTrial.id);
       ctx.fillStyle = '#FDE047';
       ctx.font = '700 12.5px sans-serif';
-      ctx.fillText(`🎉 过关掉落特效体验: 「${tSpec.name}」×1  |  🪙 +${runner.earnedCoins}`, w / 2, infoY);
+      ctx.fillText(`🎉 过关掉落${isVfx ? '拖尾' : '车辙'}体验: 「${spec.name}」×1  |  🪙 +${runner.earnedCoins}`, w / 2, infoY);
     } else {
       ctx.fillStyle = res.passed ? '#86EFAC' : '#FDA4AF';
       ctx.font = '700 13.5px sans-serif';

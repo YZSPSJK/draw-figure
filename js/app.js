@@ -62,6 +62,7 @@ export class GameApp {
     this.world.loadLevel(getLevelById(storage.state.unlockedLevel), {
       vehicleId: storage.state.equippedVehicle,
       trailId: storage.getEffectiveTrailId().trailId,
+      vfxId: storage.getEffectiveVfxId().vfxId,
     });
 
     initWeChatShareMenu();
@@ -165,6 +166,12 @@ export class GameApp {
       }
       if (adManager.isShowingMock() || this.modalsView.isOpen()) return;
 
+      // In Shop 360° Vehicle Preview, dragging anywhere outside buttons orbits the 3D turntable
+      if (this.screen === SCREENS.SHOP && this.shopView.isPreviewingVehicle()) {
+        this.shopView.onTouchStart(x, y);
+        return;
+      }
+
       // In PLAYING state, touching ANY point on screen immediately starts swipe steering
       if (this.screen === SCREENS.GAME && this.runner.state === GAME_STATES.PLAYING) {
         this.runner.controller.onTouchStart(touch.identifier, x, y);
@@ -180,12 +187,19 @@ export class GameApp {
         this.requestUIRedraw();
         return;
       }
+      if (this.screen === SCREENS.SHOP && this.shopView.onTouchMove(touch.clientX, touch.clientY, this.world)) {
+        return;
+      }
       if (this.screen !== SCREENS.GAME || this.runner.state !== GAME_STATES.PLAYING) return;
       this.runner.controller.onTouchMove(
         touch.identifier,
         touch.clientX,
         touch.clientY,
-        this.runner.level.difficulty.speedMode
+        this.runner.level.difficulty.speedMode,
+        {
+          inverted: this.runner.isPoisonActive(),
+          iceDrift: this.runner.isIceDriftActive(),
+        }
       );
     });
 
@@ -196,7 +210,12 @@ export class GameApp {
         this.requestUIRedraw();
         return;
       }
-      this.runner.controller.onTouchEnd(touch.identifier);
+      if (this.screen === SCREENS.SHOP && this.shopView.onTouchEnd()) {
+        return;
+      }
+      this.runner.controller.onTouchEnd(touch.identifier, {
+        iceDrift: this.runner.isIceDriftActive(),
+      });
       this.requestUIRedraw();
     };
     wx.onTouchEnd(onEnd);
@@ -210,10 +229,12 @@ export class GameApp {
   goHome() {
     this.screen = SCREENS.HOME;
     this.lotteryView.closeReveal();
+    this.shopView.closePreview();
     audioManager.playBgm('bgm_desert');
     this.world.loadLevel(getLevelById(storage.state.unlockedLevel), {
       vehicleId: storage.state.equippedVehicle,
       trailId: storage.getEffectiveTrailId().trailId,
+      vfxId: storage.getEffectiveVfxId().vfxId,
     });
     this.requestUIRedraw();
   }
@@ -221,8 +242,11 @@ export class GameApp {
   openLottery() {
     this.screen = SCREENS.LOTTERY;
     this.lotteryView.closeReveal();
+    this.shopView.closePreview();
+    this.world.resetShowcaseOrbit({ yaw: 0.5, pitch: 0.52, autoSpinSpeed: 1.15 });
     assetLoader.preloadGroup('lottery');
     assetLoader.preloadGroup('icons');
+    assetLoader.preloadGroup('game');
     audioManager.playBgm('bgm_lottery');
     this.requestUIRedraw();
   }
@@ -276,8 +300,19 @@ export class GameApp {
       // Home navigation
       onStartLevel: (levelId) => this.startLevel(levelId),
       onOpenLevels: () => { this.screen = SCREENS.LEVELS; this.requestUIRedraw(); },
-      onOpenShop: () => { this.screen = SCREENS.SHOP; assetLoader.preloadGroup('icons'); this.requestUIRedraw(); },
-      onOpenCheckin: () => { this.screen = SCREENS.CHECKIN; assetLoader.preloadGroup('icons'); this.requestUIRedraw(); },
+      onOpenShop: () => {
+        this.screen = SCREENS.SHOP;
+        this.shopView.closePreview();
+        assetLoader.preloadGroup('icons');
+        assetLoader.preloadGroup('game');
+        this.requestUIRedraw();
+      },
+      onOpenCheckin: () => {
+        this.screen = SCREENS.CHECKIN;
+        assetLoader.preloadGroup('icons');
+        assetLoader.preloadGroup('game');
+        this.requestUIRedraw();
+      },
       onOpenLottery: () => this.openLottery(),
       onBackHome: () => this.goHome(),
 
@@ -289,6 +324,16 @@ export class GameApp {
       onDronePeek: () => {
         if (!this.runner.triggerDronePeek()) {
           this.ui.showToast('无人机数量不足', 1.4);
+        }
+      },
+      onRadarPulse: () => {
+        if (!this.runner.triggerRadarPulse()) {
+          this.ui.showToast('透视脉冲数量不足或正在生效', 1.4);
+        }
+      },
+      onActivateShield: () => {
+        if (!this.runner.triggerShieldItem()) {
+          this.ui.showToast(this.runner.shieldActive ? '护盾已生效中' : '护盾容错数量不足', 1.4);
         }
       },
       onFreePeek: () => {
@@ -392,11 +437,54 @@ export class GameApp {
         storage.unlockTrail(t.id);
         storage.equipTrail(t.id);
         audioManager.playSfx('win_normal', 0.8);
-        this.ui.showToast(`已购买并装备「${t.name}」！`, 1.8);
+        this.ui.showToast(`已购买并装备车辙「${t.name}」！`, 1.8);
       },
       onEquipTrail: (t) => {
         storage.equipTrail(t.id);
         this.ui.showToast(`已切换车辙「${t.name}」`, 1.4);
+      },
+      onBuyVfx: (vfx) => {
+        if (!storage.spendCoins(vfx.price)) {
+          this.ui.showToast('金币不足！', 1.5);
+          return;
+        }
+        storage.unlockVfx(vfx.id);
+        storage.equipVfx(vfx.id);
+        audioManager.playSfx('win_normal', 0.8);
+        this.ui.showToast(`已购买并装备拖尾「${vfx.name}」！`, 1.8);
+      },
+      onEquipVfx: (vfx) => {
+        storage.equipVfx(vfx.id);
+        this.ui.showToast(`已切换拖尾「${vfx.name}」`, 1.4);
+      },
+      onPreviewVehicle: (v) => {
+        assetLoader.preloadGroup('lottery');
+        this.world.setShowcaseItem('vehicle', v.id);
+        this.world.resetShowcaseOrbit({ yaw: 0.65, pitch: 0.58, autoSpinSpeed: 0 });
+        this.shopView.openPreview('vehicle', v);
+        this.requestUIRedraw();
+      },
+      onPreviewTrail: (t) => {
+        assetLoader.preloadGroup('game');
+        assetLoader.preloadGroup('lottery');
+        this.world.startTrailPreview({
+          vehicleId: storage.state.equippedVehicle,
+          trailId: t.id,
+          vfxId: storage.getEffectiveVfxId().vfxId,
+        });
+        this.shopView.openPreview('trail', t);
+        this.requestUIRedraw();
+      },
+      onPreviewVfx: (vfx) => {
+        assetLoader.preloadGroup('game');
+        assetLoader.preloadGroup('lottery');
+        this.world.startTrailPreview({
+          vehicleId: storage.state.equippedVehicle,
+          trailId: storage.getEffectiveTrailId().trailId,
+          vfxId: vfx.id,
+        });
+        this.shopView.openPreview('vfx', vfx);
+        this.requestUIRedraw();
       },
       onGoLottery: () => this.openLottery(),
 
@@ -465,13 +553,24 @@ export class GameApp {
       if (this.lotteryView.isShowing3DShowcase()) {
         this.world.updateShowcase(dt, this.lotteryView.time);
       }
+    } else if (this.screen === SCREENS.SHOP) {
+      this.shopView.update(dt);
+      if (this.shopView.isPreviewingVehicle()) {
+        this.world.updateShowcase(dt, this.shopView.previewTime, {
+          isDragging: this.shopView.isDraggingOrbit,
+        });
+      } else if (this.shopView.isPreviewingDrive3D()) {
+        this.world.updateTrailPreview(dt, {
+          cameraMode: this.shopView.trailCameraMode,
+        });
+      }
     }
   }
 
   getUIThrottleInterval() {
     if (this.modalsView.isOpen()) return Infinity; // Purely event-driven
     if (this.screen === SCREENS.LEVELS || this.screen === SCREENS.SHOP || this.screen === SCREENS.CHECKIN) {
-      return Infinity; // Static UI pages: 0fps idle, redraw only on taps / asset load / toast
+      return Infinity; // Static UI pages & 3D preview overlays: 0fps idle UI while 3D renders at 60fps
     }
     if (this.screen === SCREENS.HOME) {
       return this.lowPerfMode ? 0.1 : 0.064; // ~15fps UI animation while 3D orbits at 60fps
@@ -486,8 +585,14 @@ export class GameApp {
         return slamming ? 0 : Infinity; // 60fps during slam impact, then 0fps idle
       }
       if (this.runner.state === GAME_STATES.PLAYING) {
-        if (this.runner.controller.isDragging || this.runner.stateTime < 3.3) return 0;
-        return 0.066; // ~15fps progress bar refresh while not dragging
+        if (
+          this.runner.controller.isDragging ||
+          this.runner.stateTime < 3.3 ||
+          this.runner.hasActiveVisualEffect()
+        ) {
+          return 0;
+        }
+        return 0.066; // ~15fps progress bar refresh while cruising cleanly
       }
       return 0.066; // ~15fps countdown timer in PREVIEW / transitions
     }
@@ -511,6 +616,10 @@ export class GameApp {
     } else if (this.screen === SCREENS.LOTTERY && this.lotteryView.isShowing3DShowcase()) {
       worldMode = 'SHOWCASE';
       shake = this.lotteryView.getShakeOffset();
+    } else if (this.screen === SCREENS.SHOP && this.shopView.isPreviewingVehicle()) {
+      worldMode = 'SHOWCASE';
+    } else if (this.screen === SCREENS.SHOP && this.shopView.isPreviewingDrive3D()) {
+      worldMode = 'GAME';
     }
 
     this.uiAccumDt += dt;

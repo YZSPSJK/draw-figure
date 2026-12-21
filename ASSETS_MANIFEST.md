@@ -171,3 +171,32 @@
    - [Poly Pizza (CC0 / CC-BY)](https://poly.pizza/)：海量风格化轻量低模搜索下载。
 3. **2D 音效补充**：
    - 当前 `audio/` 已有 10 个 `.m4a`（共 176KB），如需更华丽的街机音效可在 [Kenney Audio](https://kenney.nl/assets/category:Audio) 或 [Freesound (CC0)](https://freesound.org/) 直接同名替换。
+
+---
+
+## 六、地图浮动「问号箱」随机事件新增素材（10 项 ✅ · 已由 AI 生成并接入）
+
+> 本次已直接用 AI 生图额度生成、去黑底转透明并压缩优化，全部接入 [`js/core/asset-loader.js`](js/core/asset-loader.js)、[`js/scene3d/mystery-boxes.js`](js/scene3d/mystery-boxes.js) 与 [`js/ui/hud-view.js`](js/ui/hud-view.js)。所有 43 张 2D 资源总计仅 **2.0MB**（整包约 **3.0MB**，安全低于 4MB 微信主包上限）。
+
+| # | 素材名称 | 存储路径与文件名 | 规格 / 体积 | AI 英文提示词（如需重新微调可直接复用） |
+|---|---|---|---|---|
+| 1 | 3D 浮动问号箱六面贴图 | `assets/vfx/world/box_mystery_question.png` | 256×256 PNG · 115KB | `Square 1:1 flat face texture for a 3D Mario-Kart-style glowing mystery item box in a stylized casual 3D racing game: iridescent golden-amber and neon cyan-magenta crystal glass cube face with a bold glossy white-gold question mark "?" centered in the middle, sleek beveled luminous metallic-gold frame edges and subtle rainbow holographic facets, flat orthographic front face, 1:1` |
+| 2 | 乌贼墨汁糊脸遮挡特效 | `assets/vfx/ui/fx_splat_ink.png` | 384×384 透明 PNG · 92KB | `Stylized casual racing game screen-splatter VFX sprite on pure pitch-black (#000000) background: dramatic glossy neon-purple and dark ink squid splatter blotch with dynamic splash droplets and gooey radial drips, bright violet-magenta specular highlights, isolated centered splatter with black margins, no text, 1:1` |
+| 3 | 毒蘑菇致幻全屏毒雾边框 | `assets/vfx/ui/fx_poison_vignette.png` | 256×256 透明 PNG · 88KB | `Stylized game HUD screen-edge status vignette VFX texture on pure pitch-black (#000000) background: toxic psychedelic purple (#A855F7) and eerie neon acid-green (#4ADE80) swirling misty poison aura framing ONLY the outer border edges while center 65% is completely pure black and empty, no text, no icons, 1:1` |
+| 4 | 透视脉冲道具图标 | `assets/icons/items/icon_radar_pulse.png` | 128×128 PNG · 29KB | `Stylized 3D casual mobile game UI icon for a Radar Vision Pulse power-up item: glowing electric cyan holographic radar scanner emitter radiating crisp neon blue-cyan concentric scan waves revealing a glowing golden racing path underneath, glossy vibrant mobile game badge art on deep dark navy radial glow background, no text, 1:1` |
+| 5 | 护盾容错道具图标 | `assets/icons/items/icon_shield.png` | 128×128 PNG · 28KB | `Stylized 3D casual mobile game UI icon for a Protective Energy Shield power-up item: gleaming golden-trimmed emerald-cyan hexagonal holographic energy shield barrier emitting soft protective sparkles and forcefield glow, centered on deep dark teal-navy radial glow background, no text, 1:1` |
+| 6 | 香蕉皮打滑事件图标 | `assets/icons/events/icon_event_banana.png` | 128×128 PNG · 25KB | `Stylized 3D casual arcade racing game UI icon of a mischievous bright yellow slippery banana peel curled on the ground with glossy cartoon highlights and comic motion swirl lines, centered on dark amber-navy radial glow background, no text, 1:1` |
+| 7 | 毒蘑菇反转事件图标 | `assets/icons/events/icon_event_mushroom.png` | 128×128 PNG · 26KB | `Stylized 3D casual arcade racing game UI icon of a glowing toxic purple-and-neon-green spotted poison mushroom with swirling hypnotic purple mist rings around it, glossy mobile game badge style on deep dark violet glow background, no text, 1:1` |
+| 8 | 墨汁糊脸事件图标 | `assets/icons/events/icon_event_ink.png` | 128×128 PNG · 27KB | `Stylized 3D casual arcade racing game UI icon of a cheeky cartoon neon-purple squid splashing glossy dark violet ink blobs outward, vibrant arcade racing power-up badge on deep indigo-black radial glow background, no text, 1:1` |
+| 9 | 辣椒暴走加速事件图标 | `assets/icons/events/icon_event_chili.png` | 128×128 PNG · 25KB | `Stylized 3D casual arcade racing game UI icon of a blazing red-hot turbo chili pepper engulfed in bright orange-gold flames and speed streaks, glossy mobile racing game badge on deep crimson-dark glow background, no text, 1:1` |
+| 10 | 冰冻惯性打滑事件图标 | `assets/icons/events/icon_event_ice.png` | 128×128 PNG · 28KB | `Stylized 3D casual arcade racing game UI icon of a sparkling crystalline cyan-blue snowflake and frosted ice drift tire skidding across glossy ice crystals, glossy mobile racing game badge on deep icy navy glow background, no text, 1:1` |
+
+---
+
+## 七、品牌精修与冰霜边框补充素材（2 项 ✅ + 1 项 ⏳）
+
+| # | 状态 | 素材名称 | 存储路径与文件名 | 规格 / 体积 | AI 英文提示词 |
+|---|---|---|---|---|---|
+| 1 | ✅ 已生成接入 | 首页立体艺术字 Logo | `assets/ui/logo_title.png` | 512×183 透明 PNG · 160KB | `Bold stylized 3D arcade racing mobile game title logo on pure solid pitch-black (#000000) background: dynamic slightly italicized metallic-glossy game logo lettering reading EXACTLY "寻迹漂移 3D", bright golden-yellow (#FEF08A) to vivid sunset-orange (#F97316) glossy beveled fill, thick dark navy-bronze 3D extruded outline, subtle neon cyan (#22D3EE) speed swoosh and glowing tire-track sparkle curving underneath, centered horizontally, landscape 16:9` |
+| 2 | ✅ 已生成接入 | 冰冻打滑全屏冰霜边框 | `assets/vfx/ui/fx_ice_vignette.png` | 256×256 透明 PNG · 59KB | `Stylized game HUD screen-edge status vignette VFX texture on pure solid pitch-black (#000000) background: sparkling icy cyan-blue (#38BDF8) and crystal white (#E0F2FE) frozen frost crystals, jagged translucent ice shards, and delicate icy mist framing ONLY the outer border edges while center 65% is completely pure black and empty, no text, square 1:1` |
+| 3 | ⏳ 额度触顶待补 | 微信转发分享封面图 (5:4) | `assets/ui/share_cover.jpg` | `500×400` JPG（约 40–60KB，放入即自动生效） | `Vibrant stylized 3D casual mobile racing game promotional share-card artwork (5:4 horizontal aspect ratio): a cute chunky bright-orange desert dune go-kart with a helmeted driver drifting heroically across sunlit golden desert sand dunes, leaving a dazzling glowing electric-cyan and rainbow chevron energy trail curving behind it, with a glowing crystal-gold "?" mystery item cube floating ahead on the track, stylized low-poly desert cacti, a cute red-roofed windmill, and warm blue-gold sky in the background, Pixar/Nintendo-like casual 3D game art style, bright vivid colors, NO text, NO logos, NO UI buttons, 5:4 landscape` |
