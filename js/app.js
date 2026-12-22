@@ -20,6 +20,7 @@ import { ResultView } from './ui/result-view';
 import { getImpactShake } from './ui/taunt-slam';
 import { LotteryView } from './ui/lottery-view';
 import { ShopView } from './ui/shop-view';
+import { EventCodexView } from './ui/codex-view';
 import { CheckinView, grantCheckinReward } from './ui/checkin-view';
 import { ModalsView } from './ui/modals-view';
 
@@ -37,6 +38,7 @@ export class GameApp {
     this.resultView = new ResultView();
     this.lotteryView = new LotteryView();
     this.shopView = new ShopView();
+    this.codexView = new EventCodexView();
     this.checkinView = new CheckinView();
     this.modalsView = new ModalsView();
 
@@ -230,6 +232,7 @@ export class GameApp {
     this.screen = SCREENS.HOME;
     this.lotteryView.closeReveal();
     this.shopView.closePreview();
+    this.codexView.closePreview();
     audioManager.playBgm('bgm_desert');
     this.world.loadLevel(getLevelById(storage.state.unlockedLevel), {
       vehicleId: storage.state.equippedVehicle,
@@ -309,6 +312,14 @@ export class GameApp {
         this.shopView.closePreview();
         assetLoader.preloadGroup('icons');
         assetLoader.preloadGroup('game');
+        this.requestUIRedraw();
+      },
+      onOpenCodex: () => {
+        this.screen = SCREENS.CODEX;
+        this.codexView.closePreview();
+        assetLoader.preloadGroup('icons');
+        assetLoader.preloadGroup('game');
+        assetLoader.preloadGroup('lottery');
         this.requestUIRedraw();
       },
       onOpenCheckin: () => {
@@ -492,6 +503,42 @@ export class GameApp {
       },
       onGoLottery: () => this.openLottery(),
 
+      // Event Codex live 3D+2D preview actions
+      onPreviewCodexEntry: (entry) => {
+        assetLoader.preloadGroup('game');
+        assetLoader.preloadGroup('lottery');
+        if (entry.previewKind === 'trial' && entry.trialKind === 'trail') {
+          this.world.startTrailPreview({
+            vehicleId: storage.state.equippedVehicle,
+            trailId: entry.targetId,
+            vfxId: storage.getEffectiveVfxId().vfxId,
+          });
+        } else if (entry.previewKind === 'trial' && entry.trialKind === 'vfx') {
+          this.world.startTrailPreview({
+            vehicleId: storage.state.equippedVehicle,
+            trailId: storage.getEffectiveTrailId().trailId,
+            vfxId: entry.targetId,
+          });
+        } else if (entry.eventId === 'ssr_permanent') {
+          this.world.startTrailPreview({
+            vehicleId: 'ufo_saucer',
+            trailId: 'rainbow_prism',
+            vfxId: 'vfx_star',
+          });
+        } else {
+          this.world.startTrailPreview({
+            vehicleId: storage.state.equippedVehicle,
+            trailId: storage.getEffectiveTrailId().trailId,
+            vfxId: storage.getEffectiveVfxId().vfxId,
+          });
+        }
+        this.codexView.openPreview(entry);
+        this.requestUIRedraw();
+      },
+      onCloseCodexPreview: () => {
+        this.requestUIRedraw();
+      },
+
       // Check-in actions
       onClaimCheckin: (reward, isDouble) => {
         if (isDouble) {
@@ -568,6 +615,11 @@ export class GameApp {
           cameraMode: this.shopView.trailCameraMode,
         });
       }
+    } else if (this.screen === SCREENS.CODEX) {
+      this.codexView.update(dt);
+      if (this.codexView.isPreviewing()) {
+        this.world.updateTrailPreview(dt, this.codexView.getPreviewDriveParams());
+      }
     }
   }
 
@@ -575,6 +627,12 @@ export class GameApp {
     if (this.modalsView.isOpen()) return Infinity; // Purely event-driven
     if (this.screen === SCREENS.LEVELS || this.screen === SCREENS.SHOP || this.screen === SCREENS.CHECKIN) {
       return Infinity; // Static UI pages & 3D preview overlays: 0fps idle UI while 3D renders at 60fps
+    }
+    if (this.screen === SCREENS.CODEX) {
+      if (this.codexView.isPreviewing() && this.codexView.preview.previewKind === 'event') {
+        return 0; // 60fps for live 2D screen event effects (ink splat, coin rain, speed lines, poison/ice pulse)
+      }
+      return Infinity;
     }
     if (this.screen === SCREENS.HOME) {
       return this.lowPerfMode ? 0.1 : 0.064; // ~15fps UI animation while 3D orbits at 60fps
@@ -629,6 +687,8 @@ export class GameApp {
       worldMode = 'SHOWCASE';
     } else if (this.screen === SCREENS.SHOP && this.shopView.isPreviewingDrive3D()) {
       worldMode = 'GAME';
+    } else if (this.screen === SCREENS.CODEX && this.codexView.isPreviewing()) {
+      worldMode = 'GAME';
     }
 
     this.uiAccumDt += dt;
@@ -657,6 +717,8 @@ export class GameApp {
         this.lotteryView.render(this.ui, actions);
       } else if (this.screen === SCREENS.SHOP) {
         this.shopView.render(this.ui, actions);
+      } else if (this.screen === SCREENS.CODEX) {
+        this.codexView.render(this.ui, actions);
       } else if (this.screen === SCREENS.CHECKIN) {
         this.checkinView.render(this.ui, actions);
       }

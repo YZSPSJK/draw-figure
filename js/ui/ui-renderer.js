@@ -540,25 +540,29 @@ export class UIRenderer {
 
     const drawLabelLine = (txt, cy) => {
       const hasCoinPrefix = typeof txt === 'string' && txt.startsWith('🪙 ');
-      const coinImg = hasCoinPrefix ? assetLoader.getImage('px_coin') : null;
-      if (hasCoinPrefix && coinImg) {
+      if (hasCoinPrefix) {
         const rest = txt.slice(3);
-        const iconS = Math.max(13, Math.round(fontSize * 1.15));
-        const gap = 4;
-        const textW = ctx.measureText(rest).width;
-        const totalW = iconS + gap + textW;
-        const startX = rx + (rw - totalW) / 2;
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(coinImg, Math.round(startX), Math.round(cy - iconS / 2), iconS, iconS);
-        ctx.textAlign = 'left';
-        if (isLightText && !isTransparent) {
-          ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
-          ctx.fillText(rest, startX + iconS + gap, cy + 1.5);
+        const coinImg = assetLoader.getImage('px_coin');
+        if (coinImg) {
+          const iconS = Math.max(13, Math.round(fontSize * 1.15));
+          const gap = 4;
+          const textW = ctx.measureText(rest).width;
+          const totalW = iconS + gap + textW;
+          const startX = rx + (rw - totalW) / 2;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(coinImg, Math.round(startX), Math.round(cy - iconS / 2), iconS, iconS);
+          ctx.textAlign = 'left';
+          if (isLightText && !isTransparent) {
+            ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
+            ctx.fillText(rest, startX + iconS + gap, cy + 1.5);
+          }
+          ctx.fillStyle = effectiveTextColor;
+          ctx.fillText(rest, startX + iconS + gap, cy);
+          ctx.textAlign = 'center';
+          return;
         }
-        ctx.fillStyle = effectiveTextColor;
-        ctx.fillText(rest, startX + iconS + gap, cy);
-        ctx.textAlign = 'center';
-        return;
+        // Never draw raw '🪙' emoji if px_coin isn't decoded yet
+        txt = rest;
       }
 
       ctx.textAlign = 'center';

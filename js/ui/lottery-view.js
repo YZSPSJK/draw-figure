@@ -467,7 +467,7 @@ export class LotteryView {
       } else {
         this.wonIsDuplicate = true;
         storage.addCoins(slot.duplicateCoins || 200);
-        this.wonOutcomeText = `已拥有「${v.name}」，自动折算 🪙 ${slot.duplicateCoins || 200}`;
+        this.wonOutcomeText = `已拥有「${v.name}」，折算 ${slot.duplicateCoins || 200} 金币`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('vehicle', slot.vehicleId);
@@ -480,7 +480,7 @@ export class LotteryView {
       } else {
         this.wonIsDuplicate = true;
         storage.addCoins(slot.duplicateCoins || 180);
-        this.wonOutcomeText = `已拥有「${t.name}」，自动折算 🪙 ${slot.duplicateCoins || 180}`;
+        this.wonOutcomeText = `已拥有「${t.name}」，折算 ${slot.duplicateCoins || 180} 金币`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('trail', slot.trailId);
@@ -493,7 +493,7 @@ export class LotteryView {
       } else {
         this.wonIsDuplicate = true;
         storage.addCoins(slot.duplicateCoins || 160);
-        this.wonOutcomeText = `已拥有「${vfx.name}」，自动折算 🪙 ${slot.duplicateCoins || 160}`;
+        this.wonOutcomeText = `已拥有「${vfx.name}」，折算 ${slot.duplicateCoins || 160} 金币`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('vfx', slot.vfxId);
@@ -1218,7 +1218,7 @@ export class LotteryView {
         y: cardY + 44,
         w: btnW,
         h: 48,
-        label: '⚡ 立即装备上场',
+        label: '立即装备上场',
         bg: P.orange,
         bgEnd: '#C2410C',
         border: '#FEF08A',
@@ -1242,7 +1242,7 @@ export class LotteryView {
       y: rowY,
       w: halfW,
       h: 44,
-      label: '🔥 炫耀给好友',
+      label: '炫耀给好友',
       bg: P.green,
       bgEnd: P.greenDark,
       fontSize: 14.5,

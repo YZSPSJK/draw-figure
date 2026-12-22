@@ -33,6 +33,7 @@ function createDefaultState() {
     activeTrialTrailId: null,
     trialVfx: {}, // { vfxId: remainingUses }
     activeTrialVfxId: null,
+    discoveredEvents: [], // Pokédex-style discovered Mystery Box event & trial IDs
     checkin: {
       claimedDays: [], // 1..7
       lastClaimDate: '',
@@ -113,6 +114,7 @@ class StorageManager {
       items: { ...def.items, ...(saved.items || {}) },
       trialTrails: { ...(saved.trialTrails || {}) },
       trialVfx: { ...(saved.trialVfx || {}) },
+      discoveredEvents: Array.isArray(saved.discoveredEvents) ? [...saved.discoveredEvents] : [],
       checkin: { ...def.checkin, ...(saved.checkin || {}) },
       daily: { ...def.daily, ...(saved.daily || {}) },
       settings: { ...def.settings, ...(saved.settings || {}) },
@@ -375,6 +377,21 @@ class StorageManager {
     this.state.stats.totalMysteryEvents = (this.state.stats.totalMysteryEvents || 0) + 1;
     this.save();
     return this.state.stats.totalMysteryEvents;
+  }
+
+  recordDiscoveredEvent(codexId) {
+    if (!codexId) return false;
+    if (!Array.isArray(this.state.discoveredEvents)) {
+      this.state.discoveredEvents = [];
+    }
+    if (this.state.discoveredEvents.includes(codexId)) return false;
+    this.state.discoveredEvents.push(codexId);
+    this.save();
+    return true;
+  }
+
+  hasDiscoveredEvent(codexId) {
+    return Array.isArray(this.state.discoveredEvents) && this.state.discoveredEvents.includes(codexId);
   }
 
   acceptPrivacy() {

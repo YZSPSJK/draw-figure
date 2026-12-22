@@ -2,6 +2,7 @@ import { LEVELS } from '../config/levels';
 import { RELEASE_CONFIG } from '../config/release-config';
 import { assetLoader } from '../core/asset-loader';
 import { storage } from '../core/storage';
+import { getCodexProgress } from './codex-view';
 import { PIXEL_PALETTE as P } from './ui-renderer';
 
 export class HomeView {
@@ -28,24 +29,24 @@ export class HomeView {
     const topY = ui.safeTop || 44;
     ui.drawCoinPill(16, topY, 114, 34, storage.state.coins);
 
-    // Settings button
+    // Settings button (clean text — avoids broken gear emoji on WeChat Canvas)
     ui.drawButton({
       id: 'home_settings',
-      x: 138,
+      x: 136,
       y: topY,
-      w: 40,
+      w: 50,
       h: 34,
-      label: '⚙️',
+      label: '设置',
       bg: P.cream,
       textColor: P.ink,
-      fontSize: 15,
+      fontSize: 13.5,
       onClick: () => actions.onOpenSettings(),
     });
 
     // Clickable CADPA 8+ Age Rating Badge (WeChat submission compliance)
     ui.drawButton({
       id: 'home_age',
-      x: 186,
+      x: 192,
       y: topY,
       w: 44,
       h: 34,
@@ -187,11 +188,12 @@ export class HomeView {
       onClick: () => actions.onStartLevel(curLevel),
     });
 
-    // === BOTTOM 3 NAV BUTTONS (Warm Retro Cream & Emerald) ===
+    // === BOTTOM 4 NAV BUTTONS (选关 | 车库商店 | 奇遇图鉴 | 7日签到) ===
     const navY = h - safeBot - 122;
-    const gap = 8;
-    const subW = (btnW - gap * 2) / 3;
+    const gap = 6;
+    const subW = (btnW - gap * 3) / 4;
     const canCheckin = storage.canClaimCheckinToday();
+    const codexProg = getCodexProgress();
 
     ui.drawButton({
       id: 'home_levels',
@@ -203,13 +205,13 @@ export class HomeView {
       sublabel: `${curLevel}/20`,
       bg: P.cream,
       textColor: P.ink,
-      fontSize: 14,
+      fontSize: 13,
       onClick: () => actions.onOpenLevels(),
     });
 
     ui.drawButton({
       id: 'home_shop',
-      x: btnX + subW + gap,
+      x: btnX + (subW + gap),
       y: navY,
       w: subW,
       h: 50,
@@ -217,13 +219,27 @@ export class HomeView {
       sublabel: '载具/特效',
       bg: P.cream,
       textColor: P.ink,
-      fontSize: 14,
+      fontSize: 12.5,
       onClick: () => actions.onOpenShop(),
     });
 
     ui.drawButton({
-      id: 'home_checkin',
+      id: 'home_codex',
       x: btnX + (subW + gap) * 2,
+      y: navY,
+      w: subW,
+      h: 50,
+      label: '奇遇图鉴',
+      sublabel: `${codexProg.unlocked}/${codexProg.total}`,
+      bg: P.cream,
+      textColor: P.ink,
+      fontSize: 12.5,
+      onClick: () => actions.onOpenCodex(),
+    });
+
+    ui.drawButton({
+      id: 'home_checkin',
+      x: btnX + (subW + gap) * 3,
       y: navY,
       w: subW,
       h: 50,
@@ -232,7 +248,7 @@ export class HomeView {
       bg: canCheckin ? P.green : P.cream,
       border: canCheckin ? '#86EFAC' : P.ink,
       textColor: canCheckin ? '#FFFFFF' : P.ink,
-      fontSize: 14,
+      fontSize: 12.5,
       onClick: () => actions.onOpenCheckin(),
     });
 
@@ -333,7 +349,7 @@ export class HomeView {
       ctx.fillText(`第 ${lvl.levelId} 关 · ${lvl.name}`, cardX + 16, y + 26);
 
       const starStr = isLocked
-        ? '🔒 通过前一关解锁'
+        ? '通过前一关解锁'
         : `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  最高 ${bestScore} 分`;
       ctx.fillStyle = isLocked ? P.inkMuted : (stars > 0 ? P.woodLight : P.inkSoft);
       ctx.font = '700 12.5px sans-serif';

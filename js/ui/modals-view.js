@@ -172,9 +172,9 @@ export class ModalsView {
     const rowW = cardW - 44;
 
     const rows = [
-      { id: 'set_bgm', label: '🎵 背景音乐', val: s.bgmOn, onClick: () => actions.onToggleBgm() },
-      { id: 'set_sfx', label: '🔔 游戏音效', val: s.sfxOn, onClick: () => actions.onToggleSfx() },
-      { id: 'set_vib', label: '📳 触觉震动', val: s.vibrateOn, onClick: () => actions.onToggleVibrate() },
+      { id: 'set_bgm', label: '背景音乐', val: s.bgmOn, onClick: () => actions.onToggleBgm() },
+      { id: 'set_sfx', label: '游戏音效', val: s.sfxOn, onClick: () => actions.onToggleSfx() },
+      { id: 'set_vib', label: '触觉震动', val: s.vibrateOn, onClick: () => actions.onToggleVibrate() },
     ];
 
     let y = cy + 62;

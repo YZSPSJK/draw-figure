@@ -18,6 +18,7 @@ export const SCREENS = {
   LOTTERY: 'LOTTERY',
   SHOP: 'SHOP',
   CHECKIN: 'CHECKIN',
+  CODEX: 'CODEX',
 };
 
 export const PHYSICS = {

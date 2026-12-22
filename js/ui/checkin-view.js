@@ -110,10 +110,16 @@ export class CheckinView {
       ui.drawPixelIconBox(x + cellW / 2 - 22, y + 30, 44, {
         selected: isToday || (r.highlight && !isDone),
         img: rImg,
-        emoji: isDone ? '✅' : r.icon,
         bg: P.creamAlt,
         pad: 5,
       });
+      if (isDone) {
+        ctx.fillStyle = P.greenDark;
+        ctx.font = '900 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('已领', x + cellW / 2, y + 52);
+      }
 
       ctx.fillStyle = isDone ? P.inkMuted : P.ink;
       ctx.font = '800 11px sans-serif';
@@ -138,10 +144,16 @@ export class CheckinView {
     ui.drawPixelIconBox(pad + 16, d7Y + (d7H - 50) / 2, 50, {
       selected: !d7Done,
       img: d7Img,
-      emoji: d7Done ? '✅' : d7.icon,
-      bg: P.ink,
+      bg: d7Done ? P.creamAlt : P.ink,
       pad: 5,
     });
+    if (d7Done) {
+      ctx.fillStyle = P.greenDark;
+      ctx.font = '900 12.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('已领', pad + 41, d7Y + d7H / 2);
+    }
     ctx.textAlign = 'left';
     ctx.fillStyle = d7Done ? P.inkMuted : P.redDark;
     ctx.font = '900 16px sans-serif';
@@ -162,7 +174,7 @@ export class CheckinView {
         y: btnY,
         w: btnW,
         h: 54,
-        label: `🎬 看视频双倍领取（第 ${nextDay} 天）`,
+        label: `看视频双倍领取（第 ${nextDay} 天）`,
         bg: P.orange,
         bgEnd: '#C2410C',
         border: '#FEF08A',
@@ -190,11 +202,11 @@ export class CheckinView {
         y: btnY,
         w: btnW,
         h: 52,
-        label: `🎬 今日已签 · 看视频提前领第 ${nextDay} 天`,
+        label: `看视频提前领第 ${nextDay} 天`,
         bg: P.sky,
         bgEnd: P.blue,
         border: '#BAE6FD',
-        fontSize: 14.5,
+        fontSize: 15,
         onClick: () => actions.onMakeupCheckin(targetReward),
       });
     } else {
@@ -204,7 +216,7 @@ export class CheckinView {
         y: btnY,
         w: btnW,
         h: 50,
-        label: '✅ 本轮 7 日奖励已全部领完',
+        label: '本轮 7 日奖励已全部领完',
         bg: P.creamDark,
         textColor: P.inkMuted,
         disabled: true,

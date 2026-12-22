@@ -248,12 +248,12 @@ export class LevelRunner {
       }
 
       this.showEventBanner({
-        title: '💥 撞到障碍！生命 -1',
-        subtitle: `剩余 ❤️ ×${this.hp}`,
+        title: '撞到障碍！生命 -1',
+        subtitle: `剩余生命 ${this.hp}/${this.maxHp}`,
         accent: '#EA580C',
         bg: 'rgba(154, 52, 18, 0.92)',
-        icon: '💔',
-        iconKey: null,
+        icon: '',
+        iconKey: 'px_heart_empty',
         duration: 1.35,
       });
     }
@@ -368,11 +368,11 @@ export class LevelRunner {
     audioManager.playSfx('win_normal', 0.75);
     audioManager.vibrateShort('medium');
     this.showEventBanner({
-      title: '⚡ 透视脉冲启动！',
+      title: '透视脉冲启动！',
       subtitle: '标准路线原地显形 1.8 秒',
       accent: '#22D3EE',
       bg: 'rgba(8, 51, 68, 0.90)',
-      icon: '⚡',
+      icon: '',
       iconKey: 'icon_item_radarPulse',
       duration: 1.7,
     });
@@ -387,11 +387,11 @@ export class LevelRunner {
     audioManager.playSfx('win_normal', 0.72);
     audioManager.vibrateShort('light');
     this.showEventBanner({
-      title: '🛡️ 护盾容错已开启！',
+      title: '护盾容错已开启！',
       subtitle: '自动抵消下一次问号箱惩罚',
       accent: '#FACC15',
       bg: 'rgba(6, 78, 59, 0.90)',
-      icon: '🛡️',
+      icon: '',
       iconKey: 'icon_item_shield',
       duration: 1.7,
     });
@@ -404,7 +404,7 @@ export class LevelRunner {
       subtitle,
       accent: accent || '#FACC15',
       bg: bg || 'rgba(15, 23, 42, 0.92)',
-      icon: icon || '❓',
+      icon: icon || '',
       iconKey: iconKey || null,
       timer: duration,
       maxTimer: duration,
@@ -441,17 +441,22 @@ export class LevelRunner {
   applyMysteryEvent(ev) {
     if (!ev) return;
 
+    // Record discovery for the Pokédex-style Event Codex (rewards & penalties; trials record exact card below)
+    if (ev.id !== 'trial_trail') {
+      storage.recordDiscoveredEvent(ev.id);
+    }
+
     // Protective Shield negates ANY Mystery Box penalty automatically!
     if (ev.kind === 'penalty' && this.shieldActive) {
       this.shieldActive = false;
       audioManager.playSfx('win_normal', 0.88);
       audioManager.vibrateShort('heavy');
       this.showEventBanner({
-        title: '🛡️ 护盾抵消惩罚！',
+        title: '护盾抵消惩罚！',
         subtitle: `完美挡下【${ev.name}】`,
         accent: '#34D399',
         bg: 'rgba(6, 78, 59, 0.94)',
-        icon: '🛡️',
+        icon: '',
         iconKey: 'icon_item_shield',
         duration: 2.1,
       });
@@ -482,11 +487,11 @@ export class LevelRunner {
         storage.addCoins(dupCoins);
         this.mysteryBonusCoins += dupCoins;
         this.showEventBanner({
-          title: `👑 满图鉴 SSR 折算 +${dupCoins}`,
+          title: `满图鉴 SSR 折算 +${dupCoins}`,
           subtitle: '已拥有全部限定，自动折算金币！',
           accent: '#FACC15',
           bg: ev.bg,
-          icon: '👑',
+          icon: '',
           iconKey: 'icon_coin_lg',
           duration: 2.5,
         });
@@ -500,11 +505,11 @@ export class LevelRunner {
           this.world.vehicleMesh.rotation.set(0, this.heading, 0);
         }
         this.showEventBanner({
-          title: `👑 永久解锁「${vSpec.name}」`,
+          title: `永久解锁「${vSpec.name}」`,
           subtitle: '限定 SSR 载具已永久入库并换装！',
           accent: '#FACC15',
           bg: ev.bg,
-          icon: '👑',
+          icon: '',
           iconKey: `icon_vehicle_${picked.vehicleId}`,
           duration: 2.6,
         });
@@ -516,11 +521,11 @@ export class LevelRunner {
         const trailW = this.equippedWideWheel ? 1.26 : 1.12;
         this.world.playerTrail.setTrailStyle(picked.trailId, trailW, this.activeVfxInfo.vfxId);
         this.showEventBanner({
-          title: `👑 永久解锁「${tSpec.name}」`,
+          title: `永久解锁「${tSpec.name}」`,
           subtitle: '限定 SSR 车辙印已永久入库并换装！',
           accent: '#FACC15',
           bg: ev.bg,
-          icon: '👑',
+          icon: '',
           iconKey: `icon_trail_${picked.trailId}`,
           duration: 2.6,
         });
@@ -531,11 +536,11 @@ export class LevelRunner {
         this.activeVfxInfo = { vfxId: picked.vfxId, isTrial: false, remaining: 0 };
         this.world.playerTrail.setVfxStyle(picked.vfxId);
         this.showEventBanner({
-          title: `👑 永久解锁「${vfxSpec.name}」`,
+          title: `永久解锁「${vfxSpec.name}」`,
           subtitle: '限定 SSR 拖尾已永久入库并换装！',
           accent: '#FACC15',
           bg: ev.bg,
-          icon: '👑',
+          icon: '',
           iconKey: vfxSpec.particleKey,
           duration: 2.6,
         });
@@ -548,11 +553,11 @@ export class LevelRunner {
       audioManager.playSfx('win_normal', 0.85);
       audioManager.vibrateShort('medium');
       this.showEventBanner({
-        title: `🪙 ${ev.name} +${amount}`,
+        title: `${ev.name} +${amount}`,
         subtitle: '意外之财已存入钱包！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 2.0,
       });
@@ -567,6 +572,7 @@ export class LevelRunner {
       if (giveVfx) {
         const dropId = vfxPool[Math.floor(Math.random() * vfxPool.length)];
         const vSpec = getVfxById(dropId);
+        storage.recordDiscoveredEvent(`trial_vfx:${dropId}`);
         storage.addTrialVfx(dropId, 1, true);
         this.activeVfxInfo = { vfxId: dropId, isTrial: true, remaining: storage.state.trialVfx[dropId] || 1 };
         this.trialTriggeredThisLevel = { kind: 'vfx', id: dropId };
@@ -574,17 +580,18 @@ export class LevelRunner {
         audioManager.playSfx('win_ssr', 0.8);
         audioManager.vibrateShort('medium');
         this.showEventBanner({
-          title: `✨ ${vSpec.name}`,
+          title: `${vSpec.name}`,
           subtitle: '限定拖尾特效体验卡已原地换装！',
           accent: ev.accent,
           bg: ev.bg,
-          icon: '✨',
+          icon: '',
           iconKey: vSpec.particleKey,
           duration: 2.2,
         });
       } else {
         const dropId = trailPool[Math.floor(Math.random() * trailPool.length)];
         const tSpec = getTrailById(dropId);
+        storage.recordDiscoveredEvent(`trial_trail:${dropId}`);
         storage.addTrialTrail(dropId, 1, true);
         this.activeTrailInfo = { trailId: dropId, isTrial: true, remaining: storage.state.trialTrails[dropId] || 1 };
         this.trialTriggeredThisLevel = { kind: 'trail', id: dropId };
@@ -593,11 +600,11 @@ export class LevelRunner {
         audioManager.playSfx('win_ssr', 0.8);
         audioManager.vibrateShort('medium');
         this.showEventBanner({
-          title: `✨ ${tSpec.name}`,
+          title: `${tSpec.name}`,
           subtitle: '限定车辙印体验卡已原地换装！',
           accent: ev.accent,
           bg: ev.bg,
-          icon: '✨',
+          icon: '',
           iconKey: `icon_trail_${dropId}`,
           duration: 2.2,
         });
@@ -609,11 +616,11 @@ export class LevelRunner {
       audioManager.playSfx('win_normal', 0.82);
       audioManager.vibrateShort('medium');
       this.showEventBanner({
-        title: `${item.icon} 获得「${item.name}」×1`,
+        title: `获得「${item.name}」×1`,
         subtitle: item.usage === 'ingame' || itemId === 'shield' ? '下方道具栏可随时使用！' : '已放入背包，下局战前可用',
         accent: item.accent || ev.accent,
         bg: ev.bg,
-        icon: item.icon,
+        icon: '',
         iconKey: `icon_item_${itemId}`,
         duration: 2.2,
       });
@@ -622,11 +629,11 @@ export class LevelRunner {
       audioManager.playSfx('win_normal', 0.88);
       audioManager.vibrateShort('medium');
       this.showEventBanner({
-        title: '💎 本局金币 ×2！',
+        title: '本局金币 ×2！',
         subtitle: '稳住冲线，结算收益翻倍！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 2.1,
       });
@@ -635,11 +642,11 @@ export class LevelRunner {
       audioManager.playSfx('fail', 0.78);
       audioManager.vibrateShort('heavy');
       this.showEventBanner({
-        title: '🦑 墨汁糊脸！',
+        title: '墨汁糊脸！',
         subtitle: '视线受阻 2.9 秒，凭感觉开！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 1.9,
       });
@@ -656,11 +663,11 @@ export class LevelRunner {
       audioManager.playSfx('fail', 0.82);
       audioManager.vibrateShort('heavy');
       this.showEventBanner({
-        title: '🍌 踩到香蕉皮！',
+        title: '踩到香蕉皮！',
         subtitle: '车尾失控甩偏，快掰正方向！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 2.0,
       });
@@ -669,11 +676,11 @@ export class LevelRunner {
       audioManager.playSfx('fail', 0.8);
       audioManager.vibrateShort('heavy');
       this.showEventBanner({
-        title: '🍄 毒蘑菇致幻！',
+        title: '毒蘑菇致幻！',
         subtitle: '左右操作反转 3.2 秒！小心反打！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 2.0,
       });
@@ -682,11 +689,11 @@ export class LevelRunner {
       audioManager.playSfx('go', 0.9);
       audioManager.vibrateShort('heavy');
       this.showEventBanner({
-        title: '🌶️ 辣椒暴走加速！',
+        title: '辣椒暴走加速！',
         subtitle: '车速飙升 1.65×！抓紧方向盘！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 1.9,
       });
@@ -695,11 +702,11 @@ export class LevelRunner {
       audioManager.playSfx('fail', 0.72);
       audioManager.vibrateShort('medium');
       this.showEventBanner({
-        title: '🧊 冰冻惯性打滑！',
+        title: '冰冻惯性打滑！',
         subtitle: '转弯带滑溜惯性 3.5 秒，提前收方向！',
         accent: ev.accent,
         bg: ev.bg,
-        icon: ev.icon,
+        icon: '',
         iconKey: ev.iconKey,
         duration: 2.1,
       });

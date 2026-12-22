@@ -806,14 +806,20 @@ export class WorldScene {
     this.setCameraChase({ x: startPose.x, z: startPose.z }, startPose.heading);
   }
 
-  updateTrailPreview(dt, { cameraMode = 'chase' } = {}) {
+  updateTrailPreview(dt, {
+    cameraMode = 'chase',
+    speedMult = 1,
+    spinAngleOffset = 0,
+    iceDriftActive = false,
+    shieldActive = false,
+  } = {}) {
     if (cameraMode !== this.trailPreviewCamMode) {
       this.trailPreviewCamMode = cameraMode;
       this.trailPreviewCamBlend = 0;
     }
 
     // Settlement view runs at EXACTLY half speed (0.5x) of gameplay chase view!
-    const angularRate = cameraMode === 'result' ? 0.26 : 0.52;
+    const angularRate = (cameraMode === 'result' ? 0.26 : 0.52) * speedMult;
     this.trailPreviewPhase += dt * angularRate;
     this.trailPreviewTime += dt;
 
@@ -821,11 +827,22 @@ export class WorldScene {
 
     const pose = this.evalTrailPreviewPose(this.trailPreviewPhase, angularRate);
     if (this.vehicleMesh) {
+      this.vehicleMesh.visible = true;
       this.vehicleMesh.position.x = pose.x;
       this.vehicleMesh.position.z = pose.z;
-      this.vehicleMesh.rotation.y = pose.heading;
+      const iceYaw = iceDriftActive ? Math.sin(this.trailPreviewTime * 4.5) * 0.34 : 0;
+      this.vehicleMesh.rotation.y = pose.heading + spinAngleOffset + iceYaw;
       if (this.vehicleMesh.userData.updateAnim) {
         this.vehicleMesh.userData.updateAnim(dt, pose.speed, pose.steerVisual);
+      }
+    }
+    if (this.shieldAura) {
+      this.shieldAura.visible = Boolean(shieldActive);
+      if (shieldActive) {
+        this.shieldAura.position.set(pose.x, 0, pose.z);
+        this.shieldAura.rotation.y += dt * 1.8;
+        const sp = 1 + 0.04 * Math.sin(this.trailPreviewTime * 5.0);
+        this.shieldAura.scale.set(sp, sp, sp);
       }
     }
 

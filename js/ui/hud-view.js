@@ -394,25 +394,25 @@ export class HudView {
     const ctx = ui.ctx;
     const w = ui.width;
 
-    // Compact live status badges on top-right under level pill
+    // Compact live status badges on top-right under level pill (pure crisp text, zero broken emojis)
     const badges = [];
     if (runner.shieldActive) {
-      badges.push({ label: '🛡️ 护盾', bg: 'rgba(6, 78, 59, 0.86)', border: '#FACC15', color: '#FEF08A' });
+      badges.push({ label: '护盾', bg: 'rgba(6, 78, 59, 0.86)', border: '#FACC15', color: '#FEF08A' });
     }
     if (runner.doubleCoinsActive) {
-      badges.push({ label: '💎 金币×2', bg: 'rgba(66, 32, 6, 0.86)', border: '#FACC15', color: '#FEF08A' });
+      badges.push({ label: '金币×2', bg: 'rgba(66, 32, 6, 0.86)', border: '#FACC15', color: '#FEF08A' });
     }
     if (runner.radarPulseTimer > 0) {
-      badges.push({ label: `⚡ 透视 ${runner.radarPulseTimer.toFixed(1)}s`, bg: 'rgba(8, 51, 68, 0.88)', border: '#22D3EE', color: '#CFFAFE' });
+      badges.push({ label: `透视 ${runner.radarPulseTimer.toFixed(1)}s`, bg: 'rgba(8, 51, 68, 0.88)', border: '#22D3EE', color: '#CFFAFE' });
     }
     if (runner.effects.poison) {
-      badges.push({ label: `🍄 反转 ${runner.effects.poison.timer.toFixed(1)}s`, bg: 'rgba(88, 28, 135, 0.9)', border: '#E879F9', color: '#FDF4FF' });
+      badges.push({ label: `反转 ${runner.effects.poison.timer.toFixed(1)}s`, bg: 'rgba(88, 28, 135, 0.9)', border: '#E879F9', color: '#FDF4FF' });
     }
     if (runner.effects.ice) {
-      badges.push({ label: `🧊 冰冻 ${runner.effects.ice.timer.toFixed(1)}s`, bg: 'rgba(12, 74, 110, 0.9)', border: '#38BDF8', color: '#E0F2FE' });
+      badges.push({ label: `冰冻 ${runner.effects.ice.timer.toFixed(1)}s`, bg: 'rgba(12, 74, 110, 0.9)', border: '#38BDF8', color: '#E0F2FE' });
     }
     if (runner.effects.chili) {
-      badges.push({ label: `🌶️ 暴走 ${runner.effects.chili.timer.toFixed(1)}s`, bg: 'rgba(127, 29, 29, 0.9)', border: '#FB7185', color: '#FFE4E6' });
+      badges.push({ label: `暴走 ${runner.effects.chili.timer.toFixed(1)}s`, bg: 'rgba(127, 29, 29, 0.9)', border: '#FB7185', color: '#FFE4E6' });
     }
 
     if (badges.length > 0) {
@@ -463,7 +463,7 @@ export class HudView {
       ctx.textBaseline = 'middle';
       ctx.fillStyle = locked ? (ev.kind === 'penalty' ? P.redDark : P.greenDark) : P.woodLight;
       ctx.font = '900 13.5px sans-serif';
-      ctx.fillText(locked ? `★ 命中：${ev.name} ★` : '❓ 命运事件抽取中 · 已暂停', w / 2, cy + 24);
+      ctx.fillText(locked ? `命中：${ev.name}` : '命运事件抽取中 · 已暂停', w / 2, cy + 24);
 
       const boxS = 78;
       const bx = (w - boxS) / 2;
@@ -544,11 +544,11 @@ export class HudView {
       y: itemY,
       w: colW,
       h: 44,
-      label: `👻 虚影(${items.ghostGuide || 0})`,
+      label: `虚影(${items.ghostGuide || 0})`,
       sublabel: runner.equippedGhostGuide ? '已装备' : '',
       bg: runner.equippedGhostGuide ? P.blue : P.cream,
       textColor: runner.equippedGhostGuide ? '#FFFFFF' : P.ink,
-      fontSize: 12,
+      fontSize: 12.5,
       disabled: !runner.equippedGhostGuide && (items.ghostGuide || 0) <= 0,
       onClick: () => actions.onToggleItem('ghostGuide'),
     });
@@ -559,11 +559,11 @@ export class HudView {
       y: itemY,
       w: colW,
       h: 44,
-      label: `🛞 宽轮(${items.wideWheel || 0})`,
+      label: `宽轮(${items.wideWheel || 0})`,
       sublabel: runner.equippedWideWheel ? '已装备' : '',
       bg: runner.equippedWideWheel ? P.green : P.cream,
       textColor: runner.equippedWideWheel ? '#FFFFFF' : P.ink,
-      fontSize: 12,
+      fontSize: 12.5,
       disabled: !runner.equippedWideWheel && (items.wideWheel || 0) <= 0,
       onClick: () => actions.onToggleItem('wideWheel'),
     });
@@ -574,11 +574,11 @@ export class HudView {
       y: itemY,
       w: colW,
       h: 44,
-      label: `🛡️ 护盾(${items.shield || 0})`,
+      label: `护盾(${items.shield || 0})`,
       sublabel: runner.equippedShield ? '已装备' : '',
       bg: runner.equippedShield ? P.orange : P.cream,
       textColor: runner.equippedShield ? '#FFFFFF' : P.ink,
-      fontSize: 12,
+      fontSize: 12.5,
       disabled: !runner.equippedShield && (items.shield || 0) <= 0,
       onClick: () => actions.onToggleItem('shield'),
     });
@@ -647,10 +647,10 @@ export class HudView {
       y: itemRowY,
       w: pillW,
       h: 34,
-      label: runner.radarPulseTimer > 0 ? `⚡ 显形 ${runner.radarPulseTimer.toFixed(1)}s` : `⚡ 透视(${radars})`,
+      label: runner.radarPulseTimer > 0 ? `显形 ${runner.radarPulseTimer.toFixed(1)}s` : `透视(${radars})`,
       bg: runner.radarPulseTimer > 0 ? P.sky : P.cream,
       textColor: runner.radarPulseTimer > 0 ? '#FFFFFF' : P.ink,
-      fontSize: 11,
+      fontSize: 12,
       disabled: runner.radarPulseTimer > 0 || radars <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onRadarPulse(),
     });
@@ -661,15 +661,15 @@ export class HudView {
       y: itemRowY,
       w: pillW,
       h: 34,
-      label: runner.shieldActive ? '🛡️ 护盾生效中' : `🛡️ 护盾(${shields})`,
-      bg: runner.shieldActive ? P.green : P.goldBright,
-      textColor: runner.shieldActive ? '#FFFFFF' : P.ink,
-      fontSize: 11,
+      label: runner.shieldActive ? '护盾生效中' : `护盾(${shields})`,
+      bg: runner.shieldActive ? P.green : P.orange,
+      textColor: '#FFFFFF',
+      fontSize: 12,
       disabled: runner.shieldActive || shields <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onActivateShield(),
     });
 
-    // Bottom 4-pill floating retro action bar
+    // Bottom 4-pill floating retro action bar (pure crisp text, zero broken emojis)
     const bw = (w - pad * 2 - gap * 3) / 4;
     const freePeekLeft = Math.max(0, (runner.level.difficulty.peekLimit || 0) - runner.peeksUsed);
     const drones = storage.state.items.drone || 0;
@@ -680,9 +680,9 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      label: `📡 无人机(${drones})`,
+      label: `无人机(${drones})`,
       bg: P.sky,
-      fontSize: 10.5,
+      fontSize: 11.5,
       disabled: drones <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onDronePeek(),
     });
@@ -693,10 +693,10 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      label: `👁 偷看(${freePeekLeft})`,
+      label: `偷看(${freePeekLeft})`,
       bg: P.cream,
       textColor: P.ink,
-      fontSize: 10.5,
+      fontSize: 11.5,
       disabled: freePeekLeft <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onFreePeek(),
     });
@@ -707,9 +707,9 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      label: '🏁 结束打分',
+      label: '结束打分',
       bg: P.green,
-      fontSize: 10.5,
+      fontSize: 11.5,
       disabled: runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onFinishNow(),
     });
@@ -720,10 +720,10 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      label: '↻ 重开',
+      label: '重开',
       bg: P.creamAlt,
       textColor: P.ink,
-      fontSize: 10.5,
+      fontSize: 11.5,
       onClick: () => actions.onRestart(),
     });
   }
