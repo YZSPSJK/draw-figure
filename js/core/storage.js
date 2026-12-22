@@ -503,6 +503,18 @@ class StorageManager {
     this.save();
     return this.state.settings.vibrateOn;
   }
+
+  resetProgress() {
+    const prevSettings = this.state && this.state.settings
+      ? { ...this.state.settings }
+      : { bgmOn: true, sfxOn: true, vibrateOn: true };
+    const fresh = createDefaultState();
+    fresh.settings = prevSettings;
+    fresh.privacyAccepted = true;
+    this.state = fresh;
+    this.save();
+    return this.state;
+  }
 }
 
 export const storage = new StorageManager();

@@ -11,6 +11,11 @@ import {
   shareLotterySSR,
   shareResultCard,
 } from './core/share-manager';
+import {
+  initRuntimeGuards,
+  initUpdateManager,
+  openOfficialPrivacyContract,
+} from './core/wx-platform';
 import { WorldScene } from './scene3d/world-scene';
 import { LevelRunner } from './gameplay/level-runner';
 import { UIRenderer } from './ui/ui-renderer';
@@ -68,15 +73,25 @@ export class GameApp {
     });
 
     initWeChatShareMenu();
+    this.updateController = initUpdateManager(() => (
+      this.screen === SCREENS.HOME && !this.modalsView.isOpen()
+    ));
+    initRuntimeGuards({
+      onLowMemory: () => {
+        this.lowPerfMode = true;
+      },
+      onRuntimeError: () => {
+        this.runner.controller.reset();
+        this.shopView.onTouchEnd();
+        this.lotteryView.onTouchEnd();
+      },
+    });
     this.bindLifecycleEvents();
     this.bindTouchEvents();
 
-    // First-launch privacy consent modal (WeChat review compliance)
-    if (!storage.state.privacyAccepted) {
-      this.modalsView.open('privacy');
-    } else {
-      this.checkLaunchChallenge();
-    }
+    // Enter Home directly (aligned with save-princess WeChat review compliance:
+    // CADPA 8+ badge, full Health Gaming Notice & clickable Privacy Policy on Home + Settings)
+    this.checkLaunchChallenge();
 
     this.startLoop();
   }
@@ -240,6 +255,9 @@ export class GameApp {
       vfxId: storage.getEffectiveVfxId().vfxId,
     });
     this.requestUIRedraw();
+    if (this.updateController) {
+      this.updateController.tryPrompt();
+    }
   }
 
   openLottery() {
@@ -252,6 +270,9 @@ export class GameApp {
     assetLoader.preloadGroup('game');
     audioManager.playBgm('bgm_lottery');
     this.requestUIRedraw();
+    if (this.updateController) {
+      this.updateController.tryPrompt();
+    }
   }
 
   startLevel(levelId, options = {}) {
@@ -260,6 +281,9 @@ export class GameApp {
     audioManager.playBgm('bgm_desert');
     this.runner.startLevel(levelId, options);
     this.requestUIRedraw();
+    if (this.updateController) {
+      this.updateController.tryPrompt();
+    }
   }
 
   handleAdOutcome(res, onSuccess) {
@@ -269,24 +293,28 @@ export class GameApp {
       this.ui.showToast('视频广告暂不可用，请稍后再试', 2.0);
     }
     this.requestUIRedraw();
+    if (this.updateController) {
+      this.updateController.tryPrompt();
+    }
   }
 
   buildActions() {
     return {
       // Compliance & settings actions
-      onAcceptPrivacy: () => {
-        storage.acceptPrivacy();
-        this.checkLaunchChallenge();
-      },
-      onDeclinePrivacy: () => {
-        if (typeof wx !== 'undefined' && wx.exitMiniProgram) {
-          wx.exitMiniProgram({});
-        } else {
-          this.ui.showToast('需同意隐私指引后方可开始游戏', 2.0);
-        }
-      },
       onOpenAgeAdvisory: () => this.modalsView.open('age'),
+      onOpenPrivacy: () => this.modalsView.open('privacy'),
+      onOpenOfficialPrivacy: () => {
+        openOfficialPrivacyContract({
+          onFail: () => this.ui.showToast('当前环境暂不支持打开微信官方隐私页', 1.8),
+        });
+      },
       onOpenSettings: () => this.modalsView.open('settings'),
+      onResetProgress: () => {
+        storage.resetProgress();
+        audioManager.playSfx('click', 0.7);
+        this.goHome();
+        this.ui.showToast('已重置本地游戏进度', 2.0);
+      },
       onToggleBgm: () => {
         const on = audioManager.toggleBgm();
         this.ui.showToast(on ? '背景音乐已开启' : '背景音乐已关闭', 1.2);

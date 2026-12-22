@@ -25,6 +25,7 @@ export const ASSET_REGISTRY = {
   ui_poison_vignette: { path: 'assets/vfx/ui/fx_poison_vignette.png', priority: 2, group: 'game' },
   ui_ice_vignette: { path: 'assets/vfx/ui/fx_ice_vignette.png', priority: 2, group: 'game' },
   ui_logo_title: { path: 'assets/ui/logo_title.png', priority: 1, group: 'core' },
+  ui_cadpa_age_8: { path: 'assets/ui/cadpa_age_8.png', priority: 1, group: 'core' },
 
   // === 3B. Classic 16-bit Pixel UI Kit (Unified CC0 Pocket Panels Oak Cream + Retro Pixel Art) ===
   px_panel_window: { path: 'assets/ui/pixel/pack_panel_window.png', priority: 1, group: 'core' },
@@ -50,9 +51,10 @@ export const ASSET_REGISTRY = {
   px_panel_gold: { path: 'assets/ui/pixel/panel_gold_ssr.png', priority: 1, group: 'core' },
   px_bg_menu_desert: { path: 'assets/ui/pixel/bg_menu_desert_pixel.jpg', priority: 2, group: 'icons' },
   px_bg_lottery_retro: { path: 'assets/ui/pixel/bg_lottery_retro_pixel.jpg', priority: 2, group: 'lottery' },
-  px_slot_cabinet: { path: 'assets/ui/pixel/slot_cabinet_frame.png', priority: 2, group: 'lottery' },
-  px_slot_lever_mount: { path: 'assets/ui/pixel/slot_lever_mount.png', priority: 2, group: 'lottery' },
-  px_slot_lever_knob: { path: 'assets/ui/pixel/slot_lever_knob.png', priority: 2, group: 'lottery' },
+  px_slot_cabinet: { path: 'assets/ui/pixel/slot_cabinet_frame.png', priority: 1, group: 'core' },
+  px_home_slot_cabinet: { path: 'assets/ui/pixel/home_slot_cabinet.png', priority: 1, group: 'core' },
+  px_slot_lever_mount: { path: 'assets/ui/pixel/slot_lever_mount.png', priority: 1, group: 'core' },
+  px_slot_lever_knob: { path: 'assets/ui/pixel/slot_lever_knob.png', priority: 1, group: 'core' },
 
   // === 4. 2D Shop / Lottery / Check-in / Item Icons ===
   icon_item_drone: { path: 'assets/icons/items/icon_drone.png', priority: 2, group: 'icons' },
