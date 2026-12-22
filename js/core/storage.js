@@ -10,6 +10,20 @@ function getTodayKey() {
   return `${y}-${m}-${d}`;
 }
 
+function parseDateKeyToUtcDay(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return Math.floor(Date.UTC(parts[0], parts[1] - 1, parts[2]) / 86400000);
+}
+
+function daysBetweenDateKeys(startKey, endKey) {
+  const s = parseDateKeyToUtcDay(startKey);
+  const e = parseDateKeyToUtcDay(endKey);
+  if (s === null || e === null) return 0;
+  return e - s;
+}
+
 function createDefaultState() {
   return {
     coins: ECONOMY_CONFIG.INITIAL_COINS,
@@ -35,10 +49,15 @@ function createDefaultState() {
     activeTrialVfxId: null,
     discoveredEvents: [], // Pokédex-style discovered Mystery Box event & trial IDs
     checkin: {
+      round: 1, // 1 = novice 7-day cycle (7/7 cumulative = mystery permanent vehicle/effect), >=2 = repeat cycle (7/7 = 2 free draws)
       claimedDays: [], // 1..7
       lastClaimDate: '',
       cycleStartDate: getTodayKey(),
+      makeupUsed: 0, // max ECONOMY_CONFIG.CHECKIN_MAX_MAKEUP_PER_ROUND per 7-day round
+      bonusClaimed: false, // whether this round's 7/7 cumulative grand reward has been claimed
+      round1Prize: null, // { kind, id, name, iconKey } revealed after claiming Round 1 mystery prize
     },
+    bonusFreeDraws: 0, // Persistent free lottery pulls granted by check-in full-attendance bonus
     daily: {
       date: getTodayKey(),
       freeDrawsUsed: 0,
@@ -116,6 +135,7 @@ class StorageManager {
       trialVfx: { ...(saved.trialVfx || {}) },
       discoveredEvents: Array.isArray(saved.discoveredEvents) ? [...saved.discoveredEvents] : [],
       checkin: { ...def.checkin, ...(saved.checkin || {}) },
+      bonusFreeDraws: Math.max(0, Number(saved.bonusFreeDraws) || 0),
       daily: { ...def.daily, ...(saved.daily || {}) },
       settings: { ...def.settings, ...(saved.settings || {}) },
       stats: { ...def.stats, ...(saved.stats || {}) },
@@ -128,6 +148,8 @@ class StorageManager {
 
   ensureDailyReset() {
     const today = getTodayKey();
+    let changed = false;
+
     if (this.state.daily.date !== today) {
       this.state.daily = {
         date: today,
@@ -135,17 +157,45 @@ class StorageManager {
         coinDrawsUsed: 0,
         videoDrawsUsed: 0,
       };
-      if (this.state.checkin.claimedDays.length >= 7 && this.state.checkin.lastClaimDate !== today) {
-        this.state.checkin.claimedDays = [];
-        this.state.checkin.cycleStartDate = today;
-      }
+      changed = true;
+    }
+
+    // Personal 7-day rolling check-in cycle:
+    // Day 1 starts on cycleStartDate; once >= 7 days elapsed (or clock jumped backwards), start next round!
+    const chk = this.state.checkin;
+    if (!chk.cycleStartDate) {
+      chk.cycleStartDate = today;
+      changed = true;
+    }
+    const diff = daysBetweenDateKeys(chk.cycleStartDate, today);
+    if (diff >= 7) {
+      chk.round = (chk.round || 1) + 1;
+      chk.cycleStartDate = today;
+      chk.claimedDays = [];
+      chk.makeupUsed = 0;
+      chk.bonusClaimed = false;
+      chk.lastClaimDate = '';
+      changed = true;
+    } else if (diff < 0) {
+      chk.cycleStartDate = today;
+      changed = true;
+    }
+
+    if (changed) {
       this.save();
     }
   }
 
   getFreeDrawsRemaining() {
     this.ensureDailyReset();
-    return Math.max(0, ECONOMY_CONFIG.DAILY_FREE_DRAWS - this.state.daily.freeDrawsUsed);
+    const dailyFree = Math.max(0, ECONOMY_CONFIG.DAILY_FREE_DRAWS - this.state.daily.freeDrawsUsed);
+    return dailyFree + Math.max(0, this.state.bonusFreeDraws || 0);
+  }
+
+  addBonusFreeDraws(amount) {
+    this.state.bonusFreeDraws = Math.max(0, (this.state.bonusFreeDraws || 0) + Math.round(amount));
+    this.save();
+    return this.state.bonusFreeDraws;
   }
 
   getCoinDrawsRemaining() {
@@ -319,30 +369,79 @@ class StorageManager {
     return { isFirstClear, isNewBest: score > prevBest };
   }
 
-  canClaimCheckinToday() {
+  getCheckinStatus() {
     this.ensureDailyReset();
     const today = getTodayKey();
-    return this.state.checkin.lastClaimDate !== today && this.state.checkin.claimedDays.length < 7;
+    const chk = this.state.checkin;
+    const diff = Math.max(0, Math.min(6, daysBetweenDateKeys(chk.cycleStartDate, today)));
+    const currentDay = diff + 1; // 1..7
+    const claimed = Array.isArray(chk.claimedDays) ? chk.claimedDays : [];
+    const missedDays = [];
+    for (let d = 1; d < currentDay; d++) {
+      if (!claimed.includes(d)) missedDays.push(d);
+    }
+    const makeupLimit = ECONOMY_CONFIG.CHECKIN_MAX_MAKEUP_PER_ROUND || 2;
+    const makeupUsed = chk.makeupUsed || 0;
+    const makeupRemaining = Math.max(0, makeupLimit - makeupUsed);
+    const canClaimToday = !claimed.includes(currentDay);
+    const claimedCount = [1, 2, 3, 4, 5, 6, 7].filter((d) => claimed.includes(d)).length;
+    const bonusClaimed = Boolean(chk.bonusClaimed);
+    const canClaimGrandBonus = claimedCount >= 7 && !bonusClaimed;
+
+    return {
+      round: chk.round || 1,
+      currentDay,
+      claimedDays: claimed,
+      claimedCount,
+      missedDays,
+      makeupUsed,
+      makeupLimit,
+      makeupRemaining,
+      canClaimToday,
+      bonusClaimed,
+      canClaimGrandBonus,
+      round1Prize: chk.round1Prize || null,
+    };
   }
 
-  getNextCheckinDay() {
-    this.ensureDailyReset();
-    return Math.min(7, this.state.checkin.claimedDays.length + 1);
+  canClaimCheckinToday() {
+    const st = this.getCheckinStatus();
+    return st.canClaimToday || st.canClaimGrandBonus;
   }
 
   markCheckinClaimed(day, isMakeup = false) {
-    if (!this.state.checkin.claimedDays.includes(day)) {
-      this.state.checkin.claimedDays.push(day);
+    this.ensureDailyReset();
+    const chk = this.state.checkin;
+    if (!chk.claimedDays.includes(day)) {
+      chk.claimedDays.push(day);
     }
-    if (!isMakeup) {
-      this.state.checkin.lastClaimDate = getTodayKey();
+    if (isMakeup) {
+      chk.makeupUsed = (chk.makeupUsed || 0) + 1;
+    } else {
+      chk.lastClaimDate = getTodayKey();
+    }
+    this.save();
+  }
+
+  markCheckinGrandBonusClaimed(revealedPrize = null) {
+    this.ensureDailyReset();
+    this.state.checkin.bonusClaimed = true;
+    if (revealedPrize && (this.state.checkin.round || 1) === 1) {
+      this.state.checkin.round1Prize = revealedPrize;
     }
     this.save();
   }
 
   recordDrawUsage(mode) {
     this.ensureDailyReset();
-    if (mode === 'free') this.state.daily.freeDrawsUsed += 1;
+    if (mode === 'free') {
+      const dailyFreeLeft = Math.max(0, ECONOMY_CONFIG.DAILY_FREE_DRAWS - this.state.daily.freeDrawsUsed);
+      if (dailyFreeLeft > 0) {
+        this.state.daily.freeDrawsUsed += 1;
+      } else if ((this.state.bonusFreeDraws || 0) > 0) {
+        this.state.bonusFreeDraws -= 1;
+      }
+    }
     if (mode === 'coin') this.state.daily.coinDrawsUsed += 1;
     if (mode === 'video') this.state.daily.videoDrawsUsed += 1;
     this.state.stats.totalDraws += 1;

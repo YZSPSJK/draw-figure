@@ -91,7 +91,7 @@ function createOffscreenCanvas(w, h) {
   return c;
 }
 
-function getPokemonSilhouette(cacheKey, img) {
+export function getPokemonSilhouette(cacheKey, img) {
   if (!img || !img.width || !img.height) return null;
   if (silhouetteCache[cacheKey]) return silhouetteCache[cacheKey];
 

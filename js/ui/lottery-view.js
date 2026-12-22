@@ -1073,20 +1073,28 @@ export class LotteryView {
       return;
     }
 
-    // Stage 2: Clean warm retro parchment reward card (no persistent taunt box after slam!)
-    const cardElapsed = this.tauntSlamDismissed ? 0.3 : Math.max(0, this.revealTime - slamTotal);
-    const pop = Math.min(1, cardElapsed / 0.24);
-    const scale = 0.78 + 0.22 * (1 - Math.pow(1 - pop, 3));
+    // Stage 2: Unified warm retro parchment reward popup (card + icon + text + button animate together as one!)
+    ui.hitBoxes = [];
+    const cardElapsed = this.tauntSlamDismissed ? 0.24 : Math.max(0, this.revealTime - slamTotal);
+    const pop = Math.min(1, cardElapsed / 0.22);
+    const ease = 1 - Math.pow(1 - pop, 3);
+    const scale = 0.82 + 0.18 * ease;
+    const alpha = Math.min(1, pop * 1.5);
     const cardW = Math.min(316, w - 32);
     const cardH = 248;
+    const cx = (w - cardW) / 2;
+    const cy = (h - cardH) / 2;
+    const btnX = w / 2 - 90;
+    const btnY = cy + cardH - 58;
+    const btnW = 180;
+    const btnH = 44;
 
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.translate(w / 2, h / 2);
     ctx.scale(scale, scale);
     ctx.translate(-w / 2, -h / 2);
 
-    const cx = (w - cardW) / 2;
-    const cy = (h - cardH) / 2;
     ui.drawPixelPanel(cx, cy, cardW, cardH, {
       fill: isRare ? P.goldLight : P.cream,
       shadow: 6,
@@ -1104,23 +1112,25 @@ export class LotteryView {
     ctx.fillStyle = P.ink;
     ctx.font = '900 17px sans-serif';
     ctx.fillText(this.wonOutcomeText, w / 2, cy + 162);
-    ctx.restore();
 
-    const btnY = (h - cardH) / 2 + cardH - 58;
+    // Draw button inside the exact same transform so card & button pop in together as one piece
     ui.drawButton({
       id: 'lot_normal_ok',
-      x: w / 2 - 90,
+      x: btnX,
       y: btnY,
-      w: 180,
-      h: 44,
+      w: btnW,
+      h: btnH,
       label: '开心收下',
       bg: P.orange,
       bgEnd: '#C2410C',
       fontSize: 16,
-      onClick: () => {
-        this.closeReveal();
-        actions.onRevealClosed();
-      },
+      onClick: null,
+    });
+    ctx.restore();
+
+    ui.registerHit('lot_normal_ok', btnX, btnY, btnW, btnH, () => {
+      this.closeReveal();
+      actions.onRevealClosed();
     });
   }
 

@@ -67,6 +67,8 @@ export const ECONOMY_CONFIG = {
   COIN_BURST_POOL: [30, 40, 50, 60, 70],
   TRIAL_DROP_CHANCE: 0.25,
   AD_DOUBLE_MULTIPLIER: 2.0, // Applies to base settlement only (does not stack multiplicatively with in-game 2x buff)
+  CHECKIN_MAX_MAKEUP_PER_ROUND: 2, // Max rewarded-video makeups per 7-day personal cycle
+  CHECKIN_REPEAT_ROUND_BONUS_DRAWS: 2, // Round 2+ full 7-day check-in grand reward: 2 free lottery pulls
   INTERSTITIAL_INTERVAL_GAMES: 4,
   INTERSTITIAL_GRACE_SECONDS: 180,
 };

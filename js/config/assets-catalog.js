@@ -317,14 +317,28 @@ export const VFX_CATALOG = [
   },
 ];
 
+// Personal 7-day rolling daily check-in rewards (all 7 days have their own daily reward;
+// claiming all 7/7 days in a round additionally unlocks the top Cumulative 7-Day Grand Prize!)
 export const CHECKIN_REWARDS = [
-  { day: 1, label: '无人机×2', type: 'item', itemId: 'drone', amount: 2, icon: '📡' },
-  { day: 2, label: '彩虹车辙×2', type: 'trial', trailId: 'rainbow_prism', amount: 2, icon: '🌈', highlight: true },
-  { day: 3, label: '金币×180', type: 'coins', amount: 180, icon: '🪙' },
-  { day: 4, label: '起步虚影×2', type: 'item', itemId: 'ghostGuide', amount: 2, icon: '👻' },
-  { day: 5, label: '宽轮容错×2', type: 'item', itemId: 'wideWheel', amount: 2, icon: '🛡️' },
-  { day: 6, label: '金币×320', type: 'coins', amount: 320, icon: '💰' },
-  { day: 7, label: '炽焰拖尾×3 + 金币260', type: 'bundle_vfx', vfxId: 'vfx_flame', trialAmount: 3, coins: 260, icon: '🔥', highlight: true },
+  { day: 1, label: '金币×80', type: 'coins', amount: 80, iconKey: 'icon_coin_sm' },
+  {
+    day: 2,
+    label: '护盾×2+透视×1',
+    type: 'items_bundle',
+    items: [{ itemId: 'shield', amount: 2 }, { itemId: 'radarPulse', amount: 1 }],
+    iconKey: 'icon_item_shield',
+  },
+  { day: 3, label: '彩虹车辙×2', type: 'trial', trailId: 'rainbow_prism', amount: 2, iconKey: 'icon_trail_rainbow_prism', highlight: true },
+  { day: 4, label: '金币×140', type: 'coins', amount: 140, iconKey: 'icon_coin_lg' },
+  {
+    day: 5,
+    label: '无人机×2+宽轮×2',
+    type: 'items_bundle',
+    items: [{ itemId: 'drone', amount: 2 }, { itemId: 'wideWheel', amount: 2 }],
+    iconKey: 'icon_item_drone',
+  },
+  { day: 6, label: '炽焰拖尾×2', type: 'trial_vfx', vfxId: 'vfx_flame', amount: 2, iconKey: 'particle_flame_ember', highlight: true },
+  { day: 7, label: '金币×200', type: 'coins', amount: 200, iconKey: 'icon_coin_lg', highlight: true },
 ];
 
 // Split-pool 3x3 Slot Machine (total weight = 100.0; SSR = 4.5%, Rare = 28.5%, Normal = 67.0%)

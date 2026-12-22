@@ -21,7 +21,7 @@ import { getImpactShake } from './ui/taunt-slam';
 import { LotteryView } from './ui/lottery-view';
 import { ShopView } from './ui/shop-view';
 import { EventCodexView } from './ui/codex-view';
-import { CheckinView, grantCheckinReward } from './ui/checkin-view';
+import { CheckinView, grantCheckinGrandBonus, grantCheckinReward } from './ui/checkin-view';
 import { ModalsView } from './ui/modals-view';
 
 export class GameApp {
@@ -539,8 +539,13 @@ export class GameApp {
         this.requestUIRedraw();
       },
 
-      // Check-in actions
+      // Check-in actions (strict personal 7-day cycle; 7 daily rewards + cumulative 7/7 grand prize; max 2 video makeups)
       onClaimCheckin: (reward, isDouble) => {
+        const st = storage.getCheckinStatus();
+        if (!st.canClaimToday || reward.day !== st.currentDay) {
+          this.ui.showToast('今日已签到，请明日再来！', 1.6);
+          return;
+        }
         if (isDouble) {
           adManager.showRewardedVideo('双倍领取每日签到奖励').then((res) => {
             this.handleAdOutcome(res, () => {
@@ -557,8 +562,29 @@ export class GameApp {
           this.ui.showToast(`签到成功：${msg}`, 2.0);
         }
       },
+      onClaimCheckinGrandBonus: () => {
+        const st = storage.getCheckinStatus();
+        if (!st.canClaimGrandBonus) {
+          this.ui.showToast(`累计签满 7 天即可领取（当前 ${st.claimedCount}/7）`, 1.8);
+          return;
+        }
+        const res = grantCheckinGrandBonus(st.round);
+        storage.markCheckinGrandBonusClaimed(res.revealedPrize);
+        audioManager.playSfx('win_ssr', 0.95);
+        audioManager.vibrateLong();
+        this.ui.showToast(`满签 7 天大礼：${res.message}`, 2.6);
+      },
       onMakeupCheckin: (reward) => {
-        adManager.showRewardedVideo(`提前领取第 ${reward.day} 天奖励`).then((res) => {
+        const st = storage.getCheckinStatus();
+        if (!st.missedDays.includes(reward.day)) {
+          this.ui.showToast('仅支持补签已漏签的日期！', 1.6);
+          return;
+        }
+        if (st.makeupRemaining <= 0) {
+          this.ui.showToast('本轮补签次数已用完（最多 2 次）', 1.8);
+          return;
+        }
+        adManager.showRewardedVideo(`补签第 ${reward.day} 天奖励`).then((res) => {
           this.handleAdOutcome(res, () => {
             const msg = grantCheckinReward(reward, 1);
             storage.markCheckinClaimed(reward.day, true);
