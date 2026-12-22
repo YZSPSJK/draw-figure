@@ -172,8 +172,8 @@ export class GameApp {
         return;
       }
 
-      // In PLAYING state, touching ANY point on screen immediately starts swipe steering
-      if (this.screen === SCREENS.GAME && this.runner.state === GAME_STATES.PLAYING) {
+      // In PLAYING state, touching ANY point on screen immediately starts swipe steering (unless paused by event roulette!)
+      if (this.screen === SCREENS.GAME && this.runner.state === GAME_STATES.PLAYING && !this.runner.isEventPaused()) {
         this.runner.controller.onTouchStart(touch.identifier, x, y);
         this.requestUIRedraw();
       }
@@ -190,7 +190,7 @@ export class GameApp {
       if (this.screen === SCREENS.SHOP && this.shopView.onTouchMove(touch.clientX, touch.clientY, this.world)) {
         return;
       }
-      if (this.screen !== SCREENS.GAME || this.runner.state !== GAME_STATES.PLAYING) return;
+      if (this.screen !== SCREENS.GAME || this.runner.state !== GAME_STATES.PLAYING || this.runner.isEventPaused()) return;
       this.runner.controller.onTouchMove(
         touch.identifier,
         touch.clientX,
@@ -299,7 +299,11 @@ export class GameApp {
 
       // Home navigation
       onStartLevel: (levelId) => this.startLevel(levelId),
-      onOpenLevels: () => { this.screen = SCREENS.LEVELS; this.requestUIRedraw(); },
+      onOpenLevels: () => {
+        this.screen = SCREENS.LEVELS;
+        assetLoader.preloadGroup('icons');
+        this.requestUIRedraw();
+      },
       onOpenShop: () => {
         this.screen = SCREENS.SHOP;
         this.shopView.closePreview();
@@ -390,7 +394,7 @@ export class GameApp {
         this.lotteryView.startSpin('coin', this.world, weappEnv.screenWidth, weappEnv.screenHeight);
       },
       onDrawVideo: () => {
-        adManager.showRewardedVideo('启动霓虹幸运拉杆机 +1 次').then((res) => {
+        adManager.showRewardedVideo('启动复古幸运拉杆机 +1 次').then((res) => {
           this.handleAdOutcome(res, () => {
             this.lotteryView.startSpin('video', this.world, weappEnv.screenWidth, weappEnv.screenHeight);
           });
@@ -594,7 +598,10 @@ export class GameApp {
         }
         return 0.066; // ~15fps progress bar refresh while cruising cleanly
       }
-      return 0.066; // ~15fps countdown timer in PREVIEW / transitions
+      if (this.runner.state === GAME_STATES.PREVIEW || this.runner.state === GAME_STATES.TRANSITION_IN) {
+        return 0; // 60fps for punchy 3-2-1-GO! arcade countdown slam & sparks
+      }
+      return 0.066; // ~15fps for TRANSITION_OUT
     }
     if (this.screen === SCREENS.LOTTERY) {
       return this.lotteryView.phase === 'IDLE' ? 0.05 : 0; // 20fps idle marquee, 60fps spinning & reveal
@@ -612,6 +619,8 @@ export class GameApp {
       worldMode = 'GAME';
       if (this.runner.state === GAME_STATES.RESULT && !this.runner.resultTauntDismissed) {
         shake = getImpactShake(this.runner.stateTime, 0.34, 10);
+      } else if (this.runner.state === GAME_STATES.PLAYING) {
+        shake = this.runner.getBumpShakeOffset();
       }
     } else if (this.screen === SCREENS.LOTTERY && this.lotteryView.isShowing3DShowcase()) {
       worldMode = 'SHOWCASE';

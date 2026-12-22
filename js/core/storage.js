@@ -53,6 +53,9 @@ function createDefaultState() {
     stats: {
       gamesPlayed: 0,
       totalDraws: 0,
+      drawsSinceLastSSR: 0,
+      onboardingSSRGranted: false,
+      totalMysteryEvents: 0,
       firstLaunchTs: Date.now(),
     },
   };
@@ -342,6 +345,36 @@ class StorageManager {
     if (mode === 'video') this.state.daily.videoDrawsUsed += 1;
     this.state.stats.totalDraws += 1;
     this.save();
+  }
+
+  recordLotteryOutcome(isSSR) {
+    if (isSSR) {
+      this.state.stats.drawsSinceLastSSR = 0;
+      this.state.stats.onboardingSSRGranted = true;
+    } else {
+      this.state.stats.drawsSinceLastSSR = (this.state.stats.drawsSinceLastSSR || 0) + 1;
+    }
+    this.save();
+  }
+
+  isLotterySlotOwned(slot) {
+    if (!slot) return false;
+    if (slot.type === 'vehicle' && slot.vehicleId) {
+      return this.state.ownedVehicles.includes(slot.vehicleId);
+    }
+    if (slot.type === 'trail' && slot.trailId) {
+      return this.state.ownedTrails.includes(slot.trailId);
+    }
+    if (slot.type === 'vfx' && slot.vfxId) {
+      return this.state.ownedVfx.includes(slot.vfxId);
+    }
+    return false;
+  }
+
+  recordMysteryEventTrigger() {
+    this.state.stats.totalMysteryEvents = (this.state.stats.totalMysteryEvents || 0) + 1;
+    this.save();
+    return this.state.stats.totalMysteryEvents;
   }
 
   acceptPrivacy() {

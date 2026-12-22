@@ -1,5 +1,6 @@
 import { RELEASE_CONFIG } from '../config/release-config';
 import { storage } from '../core/storage';
+import { PIXEL_PALETTE as P } from './ui-renderer';
 
 export class ModalsView {
   constructor() {
@@ -20,7 +21,6 @@ export class ModalsView {
 
   render(ui, actions) {
     if (!this.activeModal) return;
-    // Block all underlying hitboxes while modal is open
     ui.hitBoxes = [];
 
     if (this.activeModal === 'privacy') {
@@ -37,7 +37,7 @@ export class ModalsView {
     const w = ui.width;
     const h = ui.height;
 
-    ctx.fillStyle = 'rgba(4, 7, 18, 0.9)';
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
     ctx.fillRect(0, 0, w, h);
 
     const cardW = Math.min(324, w - 32);
@@ -45,18 +45,17 @@ export class ModalsView {
     const cx = (w - cardW) / 2;
     const cy = (h - cardH) / 2;
 
-    ui.fillRoundRect(cx, cy, cardW, cardH, 20, '#0F172A');
-    ui.strokeRoundRect(cx, cy, cardW, cardH, 20, '#38BDF8', 1.8);
+    ui.drawPixelPanel(cx, cy, cardW, cardH, { fill: P.cream, accent: P.gold, shadow: 6, variant: 'ornate' });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 18px sans-serif';
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 18px sans-serif';
     ctx.fillText('用户隐私保护指引', w / 2, cy + 32);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '500 12.5px sans-serif';
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = '600 12.5px sans-serif';
     let ty = cy + 68;
     for (const line of RELEASE_CONFIG.privacyLines) {
       ty = this.drawWrappedLine(ctx, line, cx + 20, ty, cardW - 40, 20);
@@ -73,9 +72,9 @@ export class ModalsView {
       y: btnY,
       w: halfW,
       h: 44,
-      r: 14,
       label: '暂不同意',
-      bg: '#334155',
+      bg: P.creamDark,
+      textColor: P.ink,
       fontSize: 14,
       onClick: () => actions.onDeclinePrivacy(),
     });
@@ -86,10 +85,9 @@ export class ModalsView {
       y: btnY,
       w: halfW,
       h: 44,
-      r: 14,
       label: '同意并进入',
-      bg: '#16A34A',
-      bgEnd: '#059669',
+      bg: P.green,
+      bgEnd: P.greenDark,
       border: '#86EFAC',
       fontSize: 15,
       onClick: () => {
@@ -104,7 +102,7 @@ export class ModalsView {
     const w = ui.width;
     const h = ui.height;
 
-    ctx.fillStyle = 'rgba(4, 7, 18, 0.86)';
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
     ctx.fillRect(0, 0, w, h);
 
     const cardW = Math.min(324, w - 32);
@@ -112,24 +110,22 @@ export class ModalsView {
     const cx = (w - cardW) / 2;
     const cy = (h - cardH) / 2;
 
-    ui.fillRoundRect(cx, cy, cardW, cardH, 20, '#0F172A');
-    ui.strokeRoundRect(cx, cy, cardW, cardH, 20, '#22C55E', 1.8);
+    ui.drawPixelPanel(cx, cy, cardW, cardH, { fill: P.cream, accent: P.green, shadow: 6, variant: 'ornate' });
 
-    // CADPA 8+ Badge
-    ui.fillRoundRect(w / 2 - 26, cy + 18, 52, 30, 8, '#16A34A');
+    ui.drawPixelPanel(w / 2 - 26, cy + 18, 52, 30, { fill: P.green, shadow: 2, bevel: false });
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '900 16px sans-serif';
     ctx.fillText(RELEASE_CONFIG.ageRating, w / 2, cy + 33);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 16px sans-serif';
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 16px sans-serif';
     ctx.fillText(RELEASE_CONFIG.ageAdvisoryTitle, w / 2, cy + 64);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '500 12px sans-serif';
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = '600 12px sans-serif';
     let ty = cy + 92;
     for (const line of RELEASE_CONFIG.ageAdvisoryLines) {
       ty = this.drawWrappedLine(ctx, line, cx + 18, ty, cardW - 36, 19);
@@ -142,9 +138,9 @@ export class ModalsView {
       y: cy + cardH - 56,
       w: 148,
       h: 40,
-      r: 20,
       label: '我知道了',
-      bg: '#2563EB',
+      bg: P.sky,
+      bgEnd: P.blue,
       fontSize: 14,
       onClick: () => this.close(),
     });
@@ -155,21 +151,20 @@ export class ModalsView {
     const w = ui.width;
     const h = ui.height;
 
-    ctx.fillStyle = 'rgba(4, 7, 18, 0.86)';
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
     ctx.fillRect(0, 0, w, h);
 
     const cardW = Math.min(316, w - 36);
-    const cardH = 354;
+    const cardH = 356;
     const cx = (w - cardW) / 2;
     const cy = (h - cardH) / 2;
 
-    ui.fillRoundRect(cx, cy, cardW, cardH, 20, '#0F172A');
-    ui.strokeRoundRect(cx, cy, cardW, cardH, 20, 'rgba(56, 189, 248, 0.55)', 1.8);
+    ui.drawPixelPanel(cx, cy, cardW, cardH, { fill: P.cream, accent: P.gold, shadow: 6, variant: 'ornate' });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 19px sans-serif';
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 19px sans-serif';
     ctx.fillText('游戏设置与说明', w / 2, cy + 32);
 
     const s = storage.state.settings;
@@ -182,12 +177,12 @@ export class ModalsView {
       { id: 'set_vib', label: '📳 触觉震动', val: s.vibrateOn, onClick: () => actions.onToggleVibrate() },
     ];
 
-    let y = cy + 64;
+    let y = cy + 62;
     for (const r of rows) {
-      ui.fillRoundRect(rowX, y, rowW, 44, 12, '#1E293B');
+      ui.drawPixelPanel(rowX, y, rowW, 44, { fill: P.creamAlt, shadow: 2, bevel: false, variant: 'inset' });
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#F8FAFC';
-      ctx.font = '700 14px sans-serif';
+      ctx.fillStyle = P.ink;
+      ctx.font = '800 14px sans-serif';
       ctx.fillText(r.label, rowX + 14, y + 22);
 
       ui.drawButton({
@@ -196,24 +191,22 @@ export class ModalsView {
         y: y + 7,
         w: 66,
         h: 30,
-        r: 15,
         label: r.val ? '已开' : '已关',
-        bg: r.val ? '#16A34A' : '#475569',
+        bg: r.val ? P.green : P.creamDark,
+        textColor: r.val ? '#FFFFFF' : P.inkSoft,
         fontSize: 12,
         onClick: r.onClick,
       });
       y += 54;
     }
 
-    // Gameplay quick guide
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 11.5px sans-serif';
-    ctx.fillText('• 玩法：高空记住逆时针路线，下方触控区左右滑动转向，停手直行。', rowX, y + 8);
-    ctx.fillText(`• 版本：v${RELEASE_CONFIG.version}（无真实充值 · 纯休闲小游戏）`, rowX, y + 28);
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = '600 11px sans-serif';
+    ctx.fillText('• 玩法：高空记住逆时针路线，任意处左右滑动转向，停手直行。', rowX, y + 8);
+    ctx.fillText(`• 版本：v${RELEASE_CONFIG.version}（无真实充值 · 纯休闲小游戏）`, rowX, y + 27);
 
-    // Compliance shortcuts
-    const linkY = y + 48;
+    const linkY = y + 46;
     const halfW = (rowW - 10) / 2;
     ui.drawButton({
       id: 'set_age',
@@ -221,10 +214,9 @@ export class ModalsView {
       y: linkY,
       w: halfW,
       h: 36,
-      r: 12,
       label: '适龄提示 (8+)',
-      bg: '#1E293B',
-      border: '#22C55E',
+      bg: P.creamAlt,
+      textColor: P.ink,
       fontSize: 12,
       onClick: () => this.open('age'),
     });
@@ -234,10 +226,9 @@ export class ModalsView {
       y: linkY,
       w: halfW,
       h: 36,
-      r: 12,
       label: '隐私保护指引',
-      bg: '#1E293B',
-      border: '#38BDF8',
+      bg: P.creamAlt,
+      textColor: P.ink,
       fontSize: 12,
       onClick: () => this.open('privacy'),
     });
@@ -248,9 +239,9 @@ export class ModalsView {
       y: cy + cardH - 52,
       w: 144,
       h: 38,
-      r: 19,
       label: '关闭',
-      bg: '#2563EB',
+      bg: P.orange,
+      bgEnd: '#C2410C',
       fontSize: 14,
       onClick: () => this.close(),
     });

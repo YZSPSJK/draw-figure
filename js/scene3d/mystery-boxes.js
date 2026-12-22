@@ -38,7 +38,7 @@ export class MysteryBoxManager {
     }
     if (totalLen < 20) return;
 
-    const count = level.levelId <= 2 ? 2 : (level.levelId <= 8 ? 3 : 4);
+    const count = level.levelId <= 2 ? 3 : (level.levelId <= 8 ? 4 : 6);
     const startFrac = 0.22;
     const endFrac = 0.80;
 

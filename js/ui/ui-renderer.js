@@ -1,4 +1,30 @@
 import { weappEnv } from '../libs/weapp-three-adapter';
+import { assetLoader } from '../core/asset-loader';
+
+// Classic 16-bit Retro Pixel UI Palette & Renderer
+export const PIXEL_PALETTE = {
+  ink: '#2A1A10',
+  inkSoft: '#5C3D22',
+  inkMuted: '#8B6B47',
+  sandBg: '#EAD098',
+  sandCheck: '#DFC080',
+  cream: '#FFF8E7',
+  creamAlt: '#F7E7C4',
+  creamDark: '#E5CFA3',
+  gold: '#F59E0B',
+  goldBright: '#FACC15',
+  goldLight: '#FEF3C7',
+  orange: '#EA580C',
+  orangeLight: '#FB923C',
+  red: '#DC2626',
+  redDark: '#991B1B',
+  green: '#16A34A',
+  greenDark: '#15803D',
+  blue: '#2563EB',
+  sky: '#0284C7',
+  wood: '#78350F',
+  woodLight: '#B45309',
+};
 
 export class UIRenderer {
   constructor() {
@@ -17,6 +43,7 @@ export class UIRenderer {
     this.canvas.height = Math.round(screenHeight * this.dpr);
 
     this.ctx = this.canvas.getContext('2d');
+    this.ctx.imageSmoothingEnabled = false;
     this.hitBoxes = [];
     this.toast = null; // { text, timer, duration }
   }
@@ -24,6 +51,7 @@ export class UIRenderer {
   beginFrame() {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, this.width, this.height);
     this.hitBoxes = [];
   }
@@ -33,7 +61,6 @@ export class UIRenderer {
   }
 
   handleTap(x, y) {
-    // Check topmost registered hitbox first
     for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
       const b = this.hitBoxes[i];
       if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
@@ -54,15 +81,28 @@ export class UIRenderer {
     if (this.toast.timer <= 0) this.toast = null;
   }
 
-  roundRectPath(x, y, w, h, r = 12) {
+  // Crisp 16-bit chamfered / pixel-notched corner path (replaces smooth rounded glass pills)
+  roundRectPath(x, y, w, h, r = 6) {
     const ctx = this.ctx;
-    const rad = Math.min(r, w / 2, h / 2);
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    const cut = r <= 0 ? 0 : Math.min(Math.max(2, Math.min(4, Math.round(r * 0.28))), Math.floor(rw / 4), Math.floor(rh / 4));
+
     ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.arcTo(x + w, y, x + w, y + h, rad);
-    ctx.arcTo(x + w, y + h, x, y + h, rad);
-    ctx.arcTo(x, y + h, x, y, rad);
-    ctx.arcTo(x, y, x + w, y, rad);
+    if (cut <= 0) {
+      ctx.rect(rx, ry, rw, rh);
+    } else {
+      ctx.moveTo(rx + cut, ry);
+      ctx.lineTo(rx + rw - cut, ry);
+      ctx.lineTo(rx + rw, ry + cut);
+      ctx.lineTo(rx + rw, ry + rh - cut);
+      ctx.lineTo(rx + rw - cut, ry + rh);
+      ctx.lineTo(rx + cut, ry + rh);
+      ctx.lineTo(rx, ry + rh - cut);
+      ctx.lineTo(rx, ry + cut);
+    }
     ctx.closePath();
   }
 
@@ -73,12 +113,352 @@ export class UIRenderer {
     ctx.fill();
   }
 
-  strokeRoundRect(x, y, w, h, r, strokeStyle, lineWidth = 1.5) {
+  strokeRoundRect(x, y, w, h, r, strokeStyle, lineWidth = 2) {
     const ctx = this.ctx;
     this.roundRectPath(x, y, w, h, r);
     ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = lineWidth;
     ctx.stroke();
+  }
+
+  // Seam-free 9-slice crisp pixel-art renderer (1px overlap back-to-front prevents sub-pixel white lines at any DPR)
+  draw9Slice(img, x, y, w, h, slice = 12, borderScale = 1) {
+    if (!img || !img.width || !img.height) return false;
+    const ctx = this.ctx;
+    const iw = img.width;
+    const ih = img.height;
+
+    const slRaw = typeof slice === 'number' ? slice : (slice.l || 12);
+    const stRaw = typeof slice === 'number' ? slice : (slice.t || 12);
+    const srRaw = typeof slice === 'number' ? slice : (slice.r || 12);
+    const sbRaw = typeof slice === 'number' ? slice : (slice.b || 12);
+
+    const sl = Math.min(slRaw, Math.floor(iw / 2) - 1);
+    const sr = Math.min(srRaw, Math.floor(iw / 2) - 1);
+    const st = Math.min(stRaw, Math.floor(ih / 2) - 1);
+    const sb = Math.min(sbRaw, Math.floor(ih / 2) - 1);
+
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+
+    const dl = Math.min(Math.max(2, Math.round(sl * borderScale)), Math.floor(rw / 2));
+    const dr = Math.min(Math.max(2, Math.round(sr * borderScale)), Math.floor(rw / 2));
+    const dt = Math.min(Math.max(2, Math.round(st * borderScale)), Math.floor(rh / 2));
+    const db = Math.min(Math.max(2, Math.round(sb * borderScale)), Math.floor(rh / 2));
+
+    const swMid = Math.max(1, iw - sl - sr);
+    const shMid = Math.max(1, ih - st - sb);
+    const dwMid = Math.max(0, rw - dl - dr);
+    const dhMid = Math.max(0, rh - dt - db);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    // Layer 1: Center (overlapped 1px under edges so ZERO sub-pixel seam can ever appear)
+    if (dwMid > 0 && dhMid > 0) {
+      ctx.drawImage(img, sl, st, swMid, shMid, rx + dl - 1, ry + dt - 1, dwMid + 2, dhMid + 2);
+    }
+
+    // Layer 2: 4 Stretched Edges (overlapped 1px under corners)
+    if (dwMid > 0) {
+      ctx.drawImage(img, sl, 0, swMid, st, rx + dl - 1, ry, dwMid + 2, dt);
+      ctx.drawImage(img, sl, ih - sb, swMid, sb, rx + dl - 1, ry + rh - db, dwMid + 2, db);
+    }
+    if (dhMid > 0) {
+      ctx.drawImage(img, 0, st, sl, shMid, rx, ry + dt - 1, dl, dhMid + 2);
+      ctx.drawImage(img, iw - sr, st, sr, shMid, rx + rw - dr, ry + dt - 1, dr, dhMid + 2);
+    }
+
+    // Layer 3: 4 Crisp Corners ON TOP
+    ctx.drawImage(img, 0, 0, sl, st, rx, ry, dl, dt);
+    ctx.drawImage(img, iw - sr, 0, sr, st, rx + rw - dr, ry, dr, dt);
+    ctx.drawImage(img, 0, ih - sb, sl, sb, rx, ry + rh - db, dl, db);
+    ctx.drawImage(img, iw - sr, ih - sb, sr, sb, rx + rw - dr, ry + rh - db, dr, db);
+
+    ctx.restore();
+    return true;
+  }
+
+  // Crisp 16-bit pixel coin pill (replaces washed-out gray system coin emoji)
+  drawCoinPill(x, y, w, h, coins) {
+    const ctx = this.ctx;
+    this.drawPixelPanel(x, y, w, h, { fill: PIXEL_PALETTE.cream, shadow: 2, variant: 'dialog' });
+    const coinImg = assetLoader.getImage('px_coin');
+    const iconS = Math.min(20, h - 12);
+    const ix = Math.round(x + 9);
+    const iy = Math.round(y + (h - iconS) / 2);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (coinImg) {
+      ctx.drawImage(coinImg, ix, iy, iconS, iconS);
+    } else {
+      ctx.fillStyle = PIXEL_PALETTE.goldBright;
+      ctx.fillRect(ix + 2, iy + 2, iconS - 4, iconS - 4);
+    }
+    ctx.fillStyle = PIXEL_PALETTE.ink;
+    ctx.font = '900 14.5px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${coins}`, ix + iconS + 6, y + h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  // Classic retro sunlit desert pixel backdrop (real pixel art JPG without washing out the sky!)
+  drawPixelBackdrop(base = PIXEL_PALETTE.sandBg, alt = PIXEL_PALETTE.sandCheck, tile = 20) {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    const bgImg = assetLoader.getImage('px_bg_menu_desert');
+    if (bgImg && bgImg.width > 0 && bgImg.height > 0) {
+      const scale = Math.max(w / bgImg.width, h / bgImg.height);
+      const dw = bgImg.width * scale;
+      const dh = bgImg.height * scale;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bgImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      ctx.restore();
+      return;
+    }
+
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = alt;
+    const cols = Math.ceil(w / tile);
+    const rows = Math.ceil(h / tile);
+    for (let r = 0; r < rows; r++) {
+      for (let c = (r % 2); c < cols; c += 2) {
+        ctx.fillRect(c * tile, r * tile, tile, tile);
+      }
+    }
+  }
+
+  // Classic 16-bit beveled pixel panel backed by unified CC0 Pocket Panels Oak Cream 9-slice sprites
+  drawPixelPanel(x, y, w, h, {
+    fill = PIXEL_PALETTE.cream,
+    border = PIXEL_PALETTE.ink,
+    accent = null,
+    shadow = 4,
+    bevel = true,
+    variant = 'auto',
+  } = {}) {
+    const ctx = this.ctx;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+
+    const isNeutralFill =
+      fill === PIXEL_PALETTE.cream ||
+      fill === PIXEL_PALETTE.creamAlt ||
+      fill === PIXEL_PALETTE.creamDark ||
+      fill === PIXEL_PALETTE.goldLight;
+
+    let spriteKey = null;
+    let slicePx = 16;
+    let borderScale = 1;
+
+    if (variant === 'ornate') {
+      spriteKey = 'px_panel_ornate';
+      slicePx = 18;
+      borderScale = rh < 140 ? 0.72 : 0.9;
+    } else if (variant === 'gold') {
+      // Compact cards (< 130px) use CC0-grid pack_panel_gold (100% same pixel scale as window cards!);
+      // Big spotlight modals (>= 130px) can use ornate panel_gold_ssr
+      if (rh < 130) {
+        spriteKey = 'px_panel_gold_card';
+        slicePx = 16;
+        borderScale = 0.68;
+      } else {
+        spriteKey = 'px_panel_gold';
+        slicePx = 22;
+        borderScale = 0.78;
+      }
+    } else if (variant === 'inset') {
+      spriteKey = 'px_panel_inset';
+      slicePx = 6;
+      borderScale = 1;
+    } else if (variant === 'dialog') {
+      spriteKey = 'px_panel_dialog';
+      slicePx = 12;
+      borderScale = rh <= 34 ? 0.68 : 0.8;
+    } else if (variant === 'window') {
+      spriteKey = 'px_panel_window';
+      slicePx = 16;
+      borderScale = rh < 110 ? 0.68 : 0.85;
+    } else if (variant === 'auto' && isNeutralFill) {
+      if (fill === PIXEL_PALETTE.goldLight && accent === PIXEL_PALETTE.gold) {
+        spriteKey = rh < 130 ? 'px_panel_gold_card' : 'px_panel_gold';
+        slicePx = rh < 130 ? 16 : 22;
+        borderScale = rh < 130 ? 0.68 : 0.78;
+      } else if (fill === PIXEL_PALETTE.creamAlt && !bevel) {
+        spriteKey = 'px_panel_inset';
+        slicePx = 6;
+        borderScale = 1;
+      } else if (rh <= 42) {
+        spriteKey = 'px_panel_dialog';
+        slicePx = 12;
+        borderScale = rh <= 34 ? 0.68 : 0.8;
+      } else {
+        spriteKey = 'px_panel_window';
+        slicePx = 16;
+        borderScale = rh < 110 ? 0.68 : 0.85;
+      }
+    }
+
+    const panelImg = spriteKey ? assetLoader.getImage(spriteKey) : null;
+    if (panelImg) {
+      ctx.save();
+      if (shadow > 0) {
+        this.fillRoundRect(rx + 1, ry + Math.min(3, shadow), rw, rh, 4, 'rgba(42, 27, 20, 0.24)');
+      }
+      if (fill === PIXEL_PALETTE.creamDark) {
+        ctx.globalAlpha = 0.84;
+      }
+      this.draw9Slice(panelImg, rx, ry, rw, rh, slicePx, borderScale);
+      if (fill === PIXEL_PALETTE.creamDark) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(139, 107, 71, 0.16)';
+        ctx.fillRect(rx + 8, ry + 8, Math.max(0, rw - 16), Math.max(0, rh - 16));
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Fallback: procedural 16-bit beveled pixel panel (used for crimson/emerald/blue semantic banners)
+    if (shadow > 0) {
+      this.fillRoundRect(rx + shadow * 0.5, ry + shadow, rw, rh, 6, 'rgba(42, 26, 16, 0.34)');
+    }
+    this.fillRoundRect(rx, ry, rw, rh, 6, fill);
+
+    if (bevel) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+      ctx.fillRect(rx + 4, ry + 2, rw - 8, 3);
+      ctx.fillStyle = 'rgba(42, 26, 16, 0.12)';
+      ctx.fillRect(rx + 4, ry + rh - 5, rw - 8, 3);
+    }
+
+    if (accent) {
+      this.strokeRoundRect(rx + 2.5, ry + 2.5, rw - 5, rh - 5, 4, accent, 2);
+    }
+    this.strokeRoundRect(rx, ry, rw, rh, 6, border, 2.4);
+  }
+
+  // CC0 Pocket Panels Oak Cream pixel icon slot box (normal oak / golden selected)
+  drawPixelIconBox(x, y, size, {
+    selected = false,
+    img = null,
+    bg = null,
+    emoji = '',
+    pad = 5,
+  } = {}) {
+    const ctx = this.ctx;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rs = Math.round(size);
+    const frameImg = assetLoader.getImage(selected ? 'px_icon_frame_sel' : 'px_icon_frame');
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (bg) {
+      ctx.fillStyle = bg;
+      ctx.fillRect(rx + 3, ry + 3, rs - 6, rs - 6);
+    }
+    if (frameImg) {
+      ctx.drawImage(frameImg, rx, ry, rs, rs);
+    } else {
+      this.fillRoundRect(rx, ry, rs, rs, 4, bg || PIXEL_PALETTE.creamAlt);
+      this.strokeRoundRect(rx, ry, rs, rs, 4, selected ? PIXEL_PALETTE.gold : PIXEL_PALETTE.ink, 2);
+    }
+
+    const inner = Math.max(8, rs - pad * 2);
+    if (img) {
+      ctx.drawImage(img, rx + pad, ry + pad, inner, inner);
+    } else if (emoji) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `${Math.round(rs * 0.54)}px sans-serif`;
+      ctx.fillText(emoji, rx + rs / 2, ry + rs / 2 + 1);
+    }
+    ctx.restore();
+  }
+
+  // CC0 Pocket Panels pixel progress bar (frame + golden XP or green progress fill)
+  drawPixelProgressBar(x, y, w, h, pct01, kind = 'xp') {
+    const ctx = this.ctx;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    const pct = Math.max(0, Math.min(1, pct01));
+
+    const frameImg = assetLoader.getImage('px_bar_frame');
+    const fillImg = assetLoader.getImage(kind === 'prog' ? 'px_bar_fill_prog' : 'px_bar_fill_xp');
+
+    if (frameImg && fillImg) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      this.draw9Slice(frameImg, rx, ry, rw, rh, 6);
+      const insetX = 4;
+      const insetY = 3;
+      const fillMaxW = Math.max(0, rw - insetX * 2);
+      const fillW = Math.round(fillMaxW * pct);
+      if (fillW > 2) {
+        ctx.drawImage(fillImg, rx + insetX, ry + insetY, fillW, Math.max(2, rh - insetY * 2));
+      }
+      ctx.restore();
+      return;
+    }
+
+    this.fillRoundRect(rx, ry, rw, rh, 3, PIXEL_PALETTE.cream);
+    if (pct > 0) {
+      this.fillRoundRect(rx + 2, ry + 2, (rw - 4) * pct, rh - 4, 2, kind === 'prog' ? PIXEL_PALETTE.green : PIXEL_PALETTE.orange);
+    }
+    this.strokeRoundRect(rx, ry, rw, rh, 3, PIXEL_PALETTE.ink, 2);
+  }
+
+  resolveButtonSprite(bg, disabled, variant) {
+    // Official Pocket Panels 2x button_large_normal exact slice margins: { l:8, t:6, r:8, b:8 }
+    const S = { l: 8, t: 6, r: 8, b: 8 };
+    if (variant === 'solid') return null;
+    if (variant === 'wood') return { key: 'px_btn_wood', slice: S };
+    if (variant === 'disabled') return { key: 'px_btn_disabled', slice: S };
+    if (variant === 'orange') return { key: 'px_btn_orange', slice: S };
+    if (variant === 'blue') return { key: 'px_btn_blue', slice: S };
+    if (variant === 'green') return { key: 'px_btn_green', slice: S };
+    if (variant === 'red') return { key: 'px_btn_red', slice: S };
+    if (variant === 'cream') return { key: 'px_btn_cream', slice: S };
+
+    const isTransparent = typeof bg === 'string' && bg.indexOf(', 0)') !== -1;
+    if (isTransparent) return null;
+
+    if (disabled && bg !== PIXEL_PALETTE.greenDark && bg !== PIXEL_PALETTE.green) {
+      return { key: 'px_btn_disabled', slice: S };
+    }
+    if (bg === PIXEL_PALETTE.red || bg === PIXEL_PALETTE.redDark) {
+      return { key: 'px_btn_red', slice: S };
+    }
+    if (bg === '#F97316' || bg === PIXEL_PALETTE.orange || bg === PIXEL_PALETTE.goldBright || bg === PIXEL_PALETTE.gold) {
+      return { key: 'px_btn_orange', slice: S };
+    }
+    if (bg === PIXEL_PALETTE.sky || bg === PIXEL_PALETTE.blue) {
+      return { key: 'px_btn_blue', slice: S };
+    }
+    if (bg === PIXEL_PALETTE.green || bg === PIXEL_PALETTE.greenDark) {
+      return { key: 'px_btn_green', slice: S };
+    }
+    if (bg === PIXEL_PALETTE.wood || bg === PIXEL_PALETTE.woodLight) {
+      return { key: 'px_btn_wood', slice: S };
+    }
+    if (bg === PIXEL_PALETTE.cream || bg === PIXEL_PALETTE.creamAlt || bg === PIXEL_PALETTE.creamDark) {
+      if (bg === PIXEL_PALETTE.creamDark && disabled) {
+        return { key: 'px_btn_disabled', slice: S };
+      }
+      return { key: 'px_btn_cream', slice: S };
+    }
+    return null;
   }
 
   drawButton({
@@ -87,66 +467,127 @@ export class UIRenderer {
     y,
     w,
     h,
-    r = 14,
+    r = 6,
     label,
     sublabel = '',
-    bg = '#2563EB',
+    bg = PIXEL_PALETTE.blue,
     bgEnd = null,
-    border = null,
+    border = PIXEL_PALETTE.ink,
     textColor = '#FFFFFF',
-    fontSize = 16,
+    fontSize = 15,
     glow = null,
     disabled = false,
+    variant = 'auto',
     onClick = null,
   }) {
     const ctx = this.ctx;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+
     ctx.save();
-    if (disabled) ctx.globalAlpha = 0.45;
-    // Lightweight soft outer glow (avoids expensive CPU shadowBlur Gaussian kernel on mobile)
-    if (glow && !disabled) {
-      ctx.save();
-      ctx.globalAlpha = 0.2;
-      this.fillRoundRect(x - 4, y - 4, w + 8, h + 8, r + 4, glow);
-      ctx.globalAlpha = 0.34;
-      this.fillRoundRect(x - 2, y - 2, w + 4, h + 4, r + 2, glow);
-      ctx.restore();
+    const isTransparent = typeof bg === 'string' && bg.indexOf(', 0)') !== -1;
+    const spriteSpec = this.resolveButtonSprite(bg, disabled, variant);
+    const btnImg = spriteSpec ? assetLoader.getImage(spriteSpec.key) : null;
+
+    if (disabled && !(spriteSpec && spriteSpec.key === 'px_btn_disabled')) {
+      ctx.globalAlpha = 0.72;
     }
 
-    let fill = bg;
-    if (bgEnd) {
-      const grad = ctx.createLinearGradient(x, y, x + w, y + h);
-      grad.addColorStop(0, bg);
-      grad.addColorStop(1, bgEnd);
-      fill = grad;
+    if (btnImg) {
+      if (!disabled && glow) {
+        this.fillRoundRect(rx, ry + 3, rw, rh, 4, 'rgba(42, 27, 20, 0.34)');
+      }
+      this.draw9Slice(btnImg, rx, ry, rw, rh, spriteSpec.slice, 1);
+    } else {
+      // Fallback / transparent button
+      if (!disabled && !isTransparent) {
+        const shadowY = glow ? 4 : 3;
+        this.fillRoundRect(rx, ry + shadowY, rw, rh, r, PIXEL_PALETTE.ink);
+      }
+
+      let fill = bg;
+      if (bgEnd) {
+        const grad = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+        grad.addColorStop(0, bg);
+        grad.addColorStop(1, bgEnd);
+        fill = grad;
+      }
+      this.fillRoundRect(rx, ry, rw, rh, r, fill);
+
+      if (!isTransparent) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+        ctx.fillRect(rx + 4, ry + 2, Math.max(0, rw - 8), 3);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        ctx.fillRect(rx + 4, ry + rh - 5, Math.max(0, rw - 8), 3);
+
+        if (border && border !== PIXEL_PALETTE.ink) {
+          this.strokeRoundRect(rx + 2, ry + 2, rw - 4, rh - 4, Math.max(2, r - 2), border, 1.5);
+        }
+        this.strokeRoundRect(rx, ry, rw, rh, r, PIXEL_PALETTE.ink, 2.2);
+      }
     }
-    this.fillRoundRect(x, y, w, h, r, fill);
 
-    if (border) {
-      this.strokeRoundRect(x, y, w, h, r, border, 1.8);
-    }
+    // Crisp retro arcade text (automatically swaps leading '🪙 ' emoji for crisp 16-bit px_coin sprite!)
+    const effectiveTextColor =
+      btnImg && spriteSpec.key === 'px_btn_disabled' ? PIXEL_PALETTE.inkSoft : textColor;
+    const isLightText =
+      effectiveTextColor === '#FFFFFF' ||
+      effectiveTextColor === '#FEF08A' ||
+      effectiveTextColor === '#FFF8E7' ||
+      effectiveTextColor === '#F8FAFC';
 
-    // Subtle top specular highlight
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    this.roundRectPath(x + 2, y + 2, w - 4, h * 0.42, Math.max(4, r - 2));
-    ctx.fill();
+    const drawLabelLine = (txt, cy) => {
+      const hasCoinPrefix = typeof txt === 'string' && txt.startsWith('🪙 ');
+      const coinImg = hasCoinPrefix ? assetLoader.getImage('px_coin') : null;
+      if (hasCoinPrefix && coinImg) {
+        const rest = txt.slice(3);
+        const iconS = Math.max(13, Math.round(fontSize * 1.15));
+        const gap = 4;
+        const textW = ctx.measureText(rest).width;
+        const totalW = iconS + gap + textW;
+        const startX = rx + (rw - totalW) / 2;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(coinImg, Math.round(startX), Math.round(cy - iconS / 2), iconS, iconS);
+        ctx.textAlign = 'left';
+        if (isLightText && !isTransparent) {
+          ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
+          ctx.fillText(rest, startX + iconS + gap, cy + 1.5);
+        }
+        ctx.fillStyle = effectiveTextColor;
+        ctx.fillText(rest, startX + iconS + gap, cy);
+        ctx.textAlign = 'center';
+        return;
+      }
 
-    ctx.fillStyle = textColor;
+      ctx.textAlign = 'center';
+      if (isLightText && !isTransparent) {
+        ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
+        ctx.fillText(txt, rx + rw / 2, cy + 1.5);
+      }
+      ctx.fillStyle = effectiveTextColor;
+      ctx.fillText(txt, rx + rw / 2, cy);
+    };
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+
     if (sublabel) {
-      ctx.font = `700 ${fontSize}px sans-serif`;
-      ctx.fillText(label, x + w / 2, y + h * 0.4);
-      ctx.font = `500 ${Math.max(10, fontSize - 5)}px sans-serif`;
-      ctx.fillStyle = 'rgba(255,255,255,0.86)';
-      ctx.fillText(sublabel, x + w / 2, y + h * 0.72);
+      ctx.font = `900 ${fontSize}px sans-serif`;
+      drawLabelLine(label, ry + rh * 0.37);
+
+      ctx.font = `700 ${Math.max(10, fontSize - 4.5)}px sans-serif`;
+      ctx.fillStyle = isLightText ? 'rgba(255, 248, 231, 0.94)' : PIXEL_PALETTE.inkSoft;
+      ctx.fillText(sublabel, rx + rw / 2, ry + rh * 0.71);
     } else {
-      ctx.font = `700 ${fontSize}px sans-serif`;
-      ctx.fillText(label, x + w / 2, y + h / 2);
+      ctx.font = `900 ${fontSize}px sans-serif`;
+      drawLabelLine(label, ry + rh / 2 - 0.5);
     }
     ctx.restore();
 
     if (!disabled && onClick) {
-      this.registerHit(id, x, y, w, h, onClick);
+      this.registerHit(id, rx, ry, rw, rh, onClick);
     }
   }
 
@@ -156,15 +597,19 @@ export class UIRenderer {
     const alpha = Math.min(1, this.toast.timer * 2.5);
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = '600 14px sans-serif';
+    ctx.font = '800 13.5px sans-serif';
     const textW = ctx.measureText(this.toast.text).width;
     const padX = 20;
-    const boxW = Math.min(this.width - 36, textW + padX * 2);
+    const boxW = Math.min(this.width - 32, textW + padX * 2);
     const boxH = 38;
     const bx = (this.width - boxW) / 2;
     const by = 82;
-    this.fillRoundRect(bx, by, boxW, boxH, 19, 'rgba(15, 23, 42, 0.92)');
-    this.strokeRoundRect(bx, by, boxW, boxH, 19, 'rgba(250, 204, 21, 0.65)', 1.2);
+    this.drawPixelPanel(bx, by, boxW, boxH, {
+      fill: PIXEL_PALETTE.ink,
+      border: PIXEL_PALETTE.goldBright,
+      shadow: 3,
+      bevel: false,
+    });
     ctx.fillStyle = '#FEF08A';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -175,49 +620,52 @@ export class UIRenderer {
   drawMockAdOverlay(adManager) {
     const mock = adManager.mockState;
     if (!mock) return;
-    // Block taps on underlying UI while ad modal is open
     this.hitBoxes = [];
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
     ctx.save();
-    ctx.fillStyle = 'rgba(5, 8, 22, 0.92)';
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.78)';
     ctx.fillRect(0, 0, w, h);
 
-    const cardW = Math.min(310, w - 44);
-    const cardH = 220;
+    const cardW = Math.min(312, w - 40);
+    const cardH = 224;
     const cx = (w - cardW) / 2;
     const cy = (h - cardH) / 2;
-    this.fillRoundRect(cx, cy, cardW, cardH, 20, '#0F172A');
-    this.strokeRoundRect(cx, cy, cardW, cardH, 20, '#38BDF8', 2);
+    this.drawPixelPanel(cx, cy, cardW, cardH, {
+      fill: PIXEL_PALETTE.cream,
+      border: PIXEL_PALETTE.ink,
+      accent: PIXEL_PALETTE.gold,
+      shadow: 6,
+      variant: 'ornate',
+    });
 
-    ctx.fillStyle = '#38BDF8';
-    ctx.font = '700 13px sans-serif';
+    ctx.fillStyle = PIXEL_PALETTE.woodLight;
+    ctx.font = '800 12.5px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('微信激励视频广告 · 开发模拟态', w / 2, cy + 36);
+    ctx.fillText('微信激励视频广告 · 开发模拟态', w / 2, cy + 34);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 18px sans-serif';
-    ctx.fillText(mock.title, w / 2, cy + 78);
+    ctx.fillStyle = PIXEL_PALETTE.ink;
+    ctx.font = '900 17px sans-serif';
+    ctx.fillText(mock.title, w / 2, cy + 74);
 
     const remain = Math.max(0, mock.duration - mock.elapsed).toFixed(1);
-    ctx.fillStyle = '#FACC15';
-    ctx.font = '700 24px sans-serif';
-    ctx.fillText(`${remain}s 后自动发放奖励`, w / 2, cy + 122);
+    ctx.fillStyle = PIXEL_PALETTE.orange;
+    ctx.font = '900 22px sans-serif';
+    ctx.fillText(`${remain}s 后自动发放奖励`, w / 2, cy + 116);
 
     const pct = Math.min(1, mock.elapsed / mock.duration);
-    this.fillRoundRect(cx + 28, cy + 150, cardW - 56, 10, 5, '#1E293B');
-    this.fillRoundRect(cx + 28, cy + 150, (cardW - 56) * pct, 10, 5, '#22D3EE');
+    this.drawPixelProgressBar(cx + 26, cy + 142, cardW - 52, 18, pct, 'prog');
 
     this.drawButton({
       id: 'mock_ad_cancel',
       x: w / 2 - 64,
-      y: cy + 174,
+      y: cy + 172,
       w: 128,
-      h: 32,
-      r: 16,
+      h: 34,
       label: '取消模拟',
-      bg: '#334155',
+      bg: PIXEL_PALETTE.creamAlt,
+      textColor: PIXEL_PALETTE.ink,
       fontSize: 13,
       onClick: () => adManager.cancelMockAd(),
     });

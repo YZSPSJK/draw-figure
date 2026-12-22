@@ -70,16 +70,16 @@ export function initWeChatShareMenu() {
       wx.onShareAppMessage(() => {
         const cover = getDefaultShareCover();
         return cover
-          ? { title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《寻迹漂移 3D》盲开一圈！', imageUrl: cover }
-          : { title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《寻迹漂移 3D》盲开一圈！' };
+          ? { title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《跑了个圈》盲开一圈！', imageUrl: cover }
+          : { title: '高空看图觉得很简单，一进沙漠瞬间迷路？来《跑了个圈》盲开一圈！' };
       });
     }
     if (wx.onShareTimeline) {
       wx.onShareTimeline(() => {
         const cover = getDefaultShareCover();
         return cover
-          ? { title: '《寻迹漂移 3D》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！', imageUrl: cover }
-          : { title: '《寻迹漂移 3D》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！' };
+          ? { title: '《跑了个圈》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！', imageUrl: cover }
+          : { title: '《跑了个圈》逆时针盲开绘线，测测你是人体陀螺仪还是麦田怪圈制造机！' };
       });
     }
   } catch (e) {
@@ -108,7 +108,7 @@ export function getLaunchChallenge() {
 
 export function shareResultCard({ levelId, levelName, score, rankTitle, playerPoints, canvas }) {
   const ghost = encodeGhostPath(playerPoints);
-  const title = `我在《寻迹漂移3D》「${levelName}」盲开拿了 ${score} 分【${rankTitle}】，敢来比一圈吗？`;
+  const title = `我在《跑了个圈》「${levelName}」盲开拿了 ${score} 分【${rankTitle}】，敢来比一圈吗？`;
   const query = `lvl=${levelId}&sc=${score}&ghost=${encodeURIComponent(ghost)}`;
 
   if (typeof wx === 'undefined' || !wx.shareAppMessage) {
@@ -138,7 +138,7 @@ export function shareResultCard({ levelId, levelName, score, rankTitle, playerPo
 }
 
 export function shareLotterySSR({ rewardLabel, canvas }) {
-  const title = `欧气爆棚！我在《寻迹漂移3D》一发入魂抽中【${rewardLabel}】！`;
+  const title = `欧气爆棚！我在《跑了个圈》一发入魂抽中【${rewardLabel}】！`;
   if (typeof wx === 'undefined' || !wx.shareAppMessage) {
     console.log('[MockShareSSR]', title);
     return;

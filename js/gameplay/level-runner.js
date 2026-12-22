@@ -1,8 +1,9 @@
 import { ECONOMY_CONFIG, GAME_STATES, PHYSICS, SCORING_CONFIG } from '../config/game-config';
-import { TRIAL_DROP_POOL, TRIAL_VFX_DROP_POOL, getItemById, getTrailById, getVfxById } from '../config/assets-catalog';
+import { LOTTERY_SLOTS, TRIAL_DROP_POOL, TRIAL_VFX_DROP_POOL, getItemById, getTrailById, getVehicleById, getVfxById } from '../config/assets-catalog';
 import { MYSTERY_EVENTS, pickMysteryEvent, pickSupplyItemId } from '../config/mystery-events';
 import { pickLevelFailTaunt, pickLevelWinTaunt } from '../config/taunts';
 import { getLevelById } from '../config/levels';
+import { getLandmarkCollisionRadius } from '../scene3d/landmarks';
 import { computePathLength, evaluateRun } from '../core/scoring';
 import { storage } from '../core/storage';
 import { audioManager } from '../core/audio-manager';
@@ -45,9 +46,11 @@ export class LevelRunner {
     this.doubleCoinsActive = false;
     this.mysteryBonusCoins = 0;
 
-    // Mystery box roulette & active event effects
-    this.roulette = null; // { elapsed, duration, targetEvent, displayIdx, tickStep }
+    // Mystery box roulette (pauses world!) & active event effects & landmark bump physics
+    this.roulette = null; // { elapsed, spinDuration, duration, targetEvent, displayIdx, tickStep, locked }
     this.eventBanner = null; // { title, subtitle, accent, bg, icon, iconKey, timer, maxTimer }
+    this.bumpCooldown = 0;
+    this.bumpShakeTimer = 0;
     this.effects = {
       ink: null,    // { timer, maxTimer, blobs }
       banana: null, // { timer, maxTimer, spinDir, deflectRad }
@@ -61,6 +64,14 @@ export class LevelRunner {
     this.peekIsDrone = false;
     this.peekFromPose = null;
 
+    // 3-Heart vehicle HP state
+    this.maxHp = 3;
+    this.hp = 3;
+    this.invulnTimer = 0;
+    this.hpHurtFlash = 0;
+    this.crashedOut = false;
+    this.lastCountdownBeat = 0;
+
     // Trial trail/vfx & post-level outcome
     this.activeTrailInfo = { trailId: 'sand_orange', isTrial: false, remaining: 0 };
     this.activeVfxInfo = { vfxId: 'vfx_dust', isTrial: false, remaining: 0 };
@@ -70,6 +81,7 @@ export class LevelRunner {
     this.resultRewardClaimed = false;
     this.trialExtendedThisResult = false;
     this.earnedCoins = 0;
+    this.baseEarnedCoins = 0;
     this.isFirstClear = false;
     this.resultTaunt = null;
     this.resultTauntDismissed = false;
@@ -92,6 +104,14 @@ export class LevelRunner {
 
     this.roulette = null;
     this.eventBanner = null;
+    this.bumpCooldown = 0;
+    this.bumpShakeTimer = 0;
+    this.maxHp = 3;
+    this.hp = 3;
+    this.invulnTimer = 0;
+    this.hpHurtFlash = 0;
+    this.crashedOut = false;
+    this.lastCountdownBeat = 0;
     this.effects = { ink: null, banana: null, poison: null, chili: null, ice: null };
 
     this.controller.reset();
@@ -115,6 +135,7 @@ export class LevelRunner {
     this.trialExtendedThisResult = false;
     this.droppedTrial = null;
     this.earnedCoins = 0;
+    this.baseEarnedCoins = 0;
     this.isFirstClear = false;
     this.resultTaunt = null;
     this.resultTauntDismissed = false;
@@ -150,10 +171,101 @@ export class LevelRunner {
     return Boolean(this.effects.chili && this.effects.chili.timer > 0);
   }
 
+  isEventPaused() {
+    return Boolean(this.state === GAME_STATES.PLAYING && this.roulette);
+  }
+
+  getBumpShakeOffset() {
+    if (this.bumpShakeTimer <= 0) return { x: 0, y: 0 };
+    const u = this.bumpShakeTimer / 0.24;
+    const amp = 8.5 * u * u;
+    return {
+      x: Math.round(Math.sin(this.totalTime * 110) * amp),
+      y: Math.round(Math.cos(this.totalTime * 135) * amp * 0.8),
+    };
+  }
+
+  resolveLandmarkCollisions() {
+    const pool = this.level && this.level.landmarksPool;
+    if (!pool || pool.length === 0) return false;
+
+    const carR = PHYSICS.CAR_COLLISION_RADIUS || 1.05;
+    let bumped = false;
+
+    for (let i = 0; i < pool.length; i++) {
+      const lm = pool[i];
+      const minDist = carR + getLandmarkCollisionRadius(lm.type, lm.scale || 1);
+      const dx = this.carPos.x - lm.x;
+      const dz = this.carPos.z - lm.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= minDist * minDist) continue;
+
+      const dist = Math.sqrt(distSq);
+      let nx;
+      let nz;
+      if (dist > 1e-4) {
+        nx = dx / dist;
+        nz = dz / dist;
+      } else {
+        nx = -Math.sin(this.heading);
+        nz = -Math.cos(this.heading);
+      }
+
+      // Push car cleanly outside solid landmark footprint
+      this.carPos.x = lm.x + nx * (minDist + 0.05);
+      this.carPos.z = lm.z + nz * (minDist + 0.05);
+
+      // Deflect heading smoothly along the outward tangent so the car bounces/slides off naturally
+      const fx = Math.sin(this.heading);
+      const fz = Math.cos(this.heading);
+      const dot = fx * nx + fz * nz;
+      if (dot < 0.08) {
+        const t1x = -nz;
+        const t1z = nx;
+        const side = (fx * t1x + fz * t1z) >= 0 ? 1 : -1;
+        const outX = t1x * side * 0.88 + nx * 0.48;
+        const outZ = t1z * side * 0.88 + nz * 0.48;
+        this.heading = Math.atan2(outX, outZ);
+      }
+      bumped = true;
+    }
+
+    if (bumped && this.invulnTimer <= 0) {
+      this.hp = Math.max(0, this.hp - 1);
+      this.invulnTimer = 1.15;
+      this.hpHurtFlash = 0.55;
+      this.bumpCooldown = 0.42;
+      this.bumpShakeTimer = 0.28;
+      audioManager.playSfx('fail', 0.65);
+      audioManager.vibrateShort('heavy');
+
+      if (this.hp <= 0) {
+        this.crashedOut = true;
+        this.playerPoints.push({ x: this.carPos.x, z: this.carPos.z });
+        this.world.playerTrail.pushPoint(this.carPos.x, this.carPos.z, this.totalTime, this.heading, true);
+        this.enterTransitionOut();
+        return true;
+      }
+
+      this.showEventBanner({
+        title: '💥 撞到障碍！生命 -1',
+        subtitle: `剩余 ❤️ ×${this.hp}`,
+        accent: '#EA580C',
+        bg: 'rgba(154, 52, 18, 0.92)',
+        icon: '💔',
+        iconKey: null,
+        duration: 1.35,
+      });
+    }
+    return bumped;
+  }
+
   hasActiveVisualEffect() {
     return Boolean(
       this.roulette ||
       this.eventBanner ||
+      this.hpHurtFlash > 0 ||
+      this.invulnTimer > 0 ||
       this.radarPulseTimer > 0 ||
       this.effects.ink ||
       this.effects.banana ||
@@ -222,7 +334,8 @@ export class LevelRunner {
     this.stateTime = 0;
     this.transitionFromPose = this.world.getTopDownPose(this.level);
     this.transitionToPose = this.world.getChasePose(this.carPos, this.heading);
-    audioManager.playSfx('go', 0.8);
+    audioManager.playSfx('go', 0.92);
+    audioManager.vibrateShort('medium');
   }
 
   triggerFreePeek() {
@@ -302,18 +415,24 @@ export class LevelRunner {
     const hasControlPenalty = Boolean(
       this.effects.banana || this.effects.poison || this.effects.ice
     );
+    const eventCount = storage.recordMysteryEventTrigger();
     const targetEvent = pickMysteryEvent({
       levelId: this.level.levelId,
       hasActiveControlPenalty: hasControlPenalty,
       hasDoubleCoins: this.doubleCoinsActive,
+      eventCount,
     });
 
+    // Freeze steering & world immediately until roulette finishes & locks result!
+    this.controller.reset();
     this.roulette = {
       elapsed: 0,
-      duration: 0.62,
+      spinDuration: 0.88,
+      duration: 1.24,
       targetEvent,
       displayIdx: Math.floor(Math.random() * MYSTERY_EVENTS.length),
-      tickStep: 0,
+      tickStep: -1,
+      locked: false,
     };
     audioManager.playSfx('tick', 0.75);
     audioManager.vibrateShort('medium');
@@ -339,8 +458,91 @@ export class LevelRunner {
       return;
     }
 
-    if (ev.id === 'coin_burst') {
-      const amount = 40 + Math.floor(Math.random() * 5) * 10; // 40..80
+    if (ev.id === 'ssr_permanent') {
+      const ssrSlots = LOTTERY_SLOTS.filter((s) => s.rarity === 'SSR');
+      const unowned = ssrSlots.filter((s) => !storage.isLotterySlotOwned(s));
+      const pool = unowned.length > 0 ? unowned : ssrSlots;
+      let totalW = 0;
+      for (const s of pool) totalW += s.weight;
+      let r = Math.random() * totalW;
+      let picked = pool[0];
+      for (const s of pool) {
+        r -= s.weight;
+        if (r <= 0) {
+          picked = s;
+          break;
+        }
+      }
+
+      audioManager.playSfx('win_ssr', 0.95);
+      audioManager.vibrateLong();
+
+      if (unowned.length === 0) {
+        const dupCoins = picked.duplicateCoins || 180;
+        storage.addCoins(dupCoins);
+        this.mysteryBonusCoins += dupCoins;
+        this.showEventBanner({
+          title: `👑 满图鉴 SSR 折算 +${dupCoins}`,
+          subtitle: '已拥有全部限定，自动折算金币！',
+          accent: '#FACC15',
+          bg: ev.bg,
+          icon: '👑',
+          iconKey: 'icon_coin_lg',
+          duration: 2.5,
+        });
+      } else if (picked.type === 'vehicle') {
+        const vSpec = getVehicleById(picked.vehicleId);
+        storage.unlockVehicle(picked.vehicleId);
+        storage.equipVehicle(picked.vehicleId);
+        this.world.setVehicle(picked.vehicleId);
+        if (this.world.vehicleMesh) {
+          this.world.vehicleMesh.position.set(this.carPos.x, 0, this.carPos.z);
+          this.world.vehicleMesh.rotation.set(0, this.heading, 0);
+        }
+        this.showEventBanner({
+          title: `👑 永久解锁「${vSpec.name}」`,
+          subtitle: '限定 SSR 载具已永久入库并换装！',
+          accent: '#FACC15',
+          bg: ev.bg,
+          icon: '👑',
+          iconKey: `icon_vehicle_${picked.vehicleId}`,
+          duration: 2.6,
+        });
+      } else if (picked.type === 'trail') {
+        const tSpec = getTrailById(picked.trailId);
+        storage.unlockTrail(picked.trailId);
+        storage.equipTrail(picked.trailId);
+        this.activeTrailInfo = { trailId: picked.trailId, isTrial: false, remaining: 0 };
+        const trailW = this.equippedWideWheel ? 1.26 : 1.12;
+        this.world.playerTrail.setTrailStyle(picked.trailId, trailW, this.activeVfxInfo.vfxId);
+        this.showEventBanner({
+          title: `👑 永久解锁「${tSpec.name}」`,
+          subtitle: '限定 SSR 车辙印已永久入库并换装！',
+          accent: '#FACC15',
+          bg: ev.bg,
+          icon: '👑',
+          iconKey: `icon_trail_${picked.trailId}`,
+          duration: 2.6,
+        });
+      } else if (picked.type === 'vfx') {
+        const vfxSpec = getVfxById(picked.vfxId);
+        storage.unlockVfx(picked.vfxId);
+        storage.equipVfx(picked.vfxId);
+        this.activeVfxInfo = { vfxId: picked.vfxId, isTrial: false, remaining: 0 };
+        this.world.playerTrail.setVfxStyle(picked.vfxId);
+        this.showEventBanner({
+          title: `👑 永久解锁「${vfxSpec.name}」`,
+          subtitle: '限定 SSR 拖尾已永久入库并换装！',
+          accent: '#FACC15',
+          bg: ev.bg,
+          icon: '👑',
+          iconKey: vfxSpec.particleKey,
+          duration: 2.6,
+        });
+      }
+    } else if (ev.id === 'coin_burst') {
+      const pool = ECONOMY_CONFIG.COIN_BURST_POOL || [30, 40, 50, 60, 70];
+      const amount = pool[Math.floor(Math.random() * pool.length)];
       storage.addCoins(amount);
       this.mysteryBonusCoins += amount;
       audioManager.playSfx('win_normal', 0.85);
@@ -355,9 +557,15 @@ export class LevelRunner {
         duration: 2.0,
       });
     } else if (ev.id === 'trial_trail') {
-      const giveVfx = Math.random() < 0.5;
+      const unownedVfx = TRIAL_VFX_DROP_POOL.filter((id) => !storage.state.ownedVfx.includes(id));
+      const unownedTrails = TRIAL_DROP_POOL.filter((id) => !storage.state.ownedTrails.includes(id));
+      const vfxPool = unownedVfx.length > 0 ? unownedVfx : TRIAL_VFX_DROP_POOL;
+      const trailPool = unownedTrails.length > 0 ? unownedTrails : TRIAL_DROP_POOL;
+      const giveVfx = unownedVfx.length > 0 && unownedTrails.length === 0
+        ? true
+        : (unownedTrails.length > 0 && unownedVfx.length === 0 ? false : Math.random() < 0.5);
       if (giveVfx) {
-        const dropId = TRIAL_VFX_DROP_POOL[Math.floor(Math.random() * TRIAL_VFX_DROP_POOL.length)];
+        const dropId = vfxPool[Math.floor(Math.random() * vfxPool.length)];
         const vSpec = getVfxById(dropId);
         storage.addTrialVfx(dropId, 1, true);
         this.activeVfxInfo = { vfxId: dropId, isTrial: true, remaining: storage.state.trialVfx[dropId] || 1 };
@@ -375,7 +583,7 @@ export class LevelRunner {
           duration: 2.2,
         });
       } else {
-        const dropId = TRIAL_DROP_POOL[Math.floor(Math.random() * TRIAL_DROP_POOL.length)];
+        const dropId = trailPool[Math.floor(Math.random() * trailPool.length)];
         const tSpec = getTrailById(dropId);
         storage.addTrialTrail(dropId, 1, true);
         this.activeTrailInfo = { trailId: dropId, isTrial: true, remaining: storage.state.trialTrails[dropId] || 1 };
@@ -510,6 +718,14 @@ export class LevelRunner {
     this.radarPulseTimer = 0;
     this.roulette = null;
     this.eventBanner = null;
+    this.bumpCooldown = 0;
+    this.bumpShakeTimer = 0;
+    this.maxHp = 3;
+    this.hp = 3;
+    this.invulnTimer = 0;
+    this.hpHurtFlash = 0;
+    this.crashedOut = false;
+    this.lastCountdownBeat = 0;
     this.effects = { ink: null, banana: null, poison: null, chili: null, ice: null };
     this.controller.reset();
     this.transitionFromPose = {
@@ -539,6 +755,18 @@ export class LevelRunner {
       peekCount: this.peeksUsed,
       wideWheel: this.equippedWideWheel,
     });
+    if (this.crashedOut) {
+      evalRes.passed = false;
+      evalRes.stars = 0;
+      evalRes.score = Math.min(evalRes.score, 59);
+      evalRes.crashedOut = true;
+      evalRes.rank = {
+        ...evalRes.rank,
+        stars: 0,
+        title: '障碍粉碎机',
+        subtitle: '三颗爱心已扣光',
+      };
+    }
     this.result = evalRes;
 
     const record = storage.recordLevelResult(this.level.levelId, evalRes.score, evalRes.stars, evalRes.passed);
@@ -550,7 +778,8 @@ export class LevelRunner {
       const base = ECONOMY_CONFIG.PASS_COIN_BASE + evalRes.stars * ECONOMY_CONFIG.STAR_COIN_BONUS;
       const firstBonus = record.isFirstClear ? ECONOMY_CONFIG.FIRST_CLEAR_BONUS : 0;
       const mult = this.doubleCoinsActive ? 2 : 1;
-      this.earnedCoins = (base + firstBonus) * mult;
+      this.baseEarnedCoins = base + firstBonus;
+      this.earnedCoins = this.baseEarnedCoins * mult;
       storage.addCoins(this.earnedCoins);
       audioManager.playSfx('win_normal', 0.85);
       audioManager.vibrateShort('medium');
@@ -575,7 +804,8 @@ export class LevelRunner {
     } else {
       this.resultTaunt = pickLevelFailTaunt();
       this.resultTauntDismissed = false;
-      this.earnedCoins = this.doubleCoinsActive ? 24 : 12;
+      this.baseEarnedCoins = ECONOMY_CONFIG.FAIL_COIN_BASE || 10;
+      this.earnedCoins = this.doubleCoinsActive ? this.baseEarnedCoins * 2 : this.baseEarnedCoins;
       storage.addCoins(this.earnedCoins);
       audioManager.playSfx('fail', 0.8);
       audioManager.vibrateShort('heavy');
@@ -597,9 +827,14 @@ export class LevelRunner {
       };
     }
     if (this.result && this.result.passed) {
+      const adMult = ECONOMY_CONFIG.AD_DOUBLE_MULTIPLIER || 2.0;
+      const bonus = Math.round((this.baseEarnedCoins || this.earnedCoins) * (adMult - 1));
       return {
         mode: 'double_coins',
-        label: `看视频领双倍金币 (+${this.earnedCoins})`,
+        bonusCoins: bonus,
+        label: this.doubleCoinsActive
+          ? `看视频再领基础结算 (+${bonus})`
+          : `看视频领双倍金币 (+${bonus})`,
         claimed: this.resultRewardClaimed,
       };
     }
@@ -627,8 +862,9 @@ export class LevelRunner {
     }
     if (adMode.mode === 'double_coins') {
       this.resultRewardClaimed = true;
-      storage.addCoins(this.earnedCoins);
-      return `已额外领取 ${this.earnedCoins} 金币！`;
+      const bonus = adMode.bonusCoins || this.baseEarnedCoins || this.earnedCoins;
+      storage.addCoins(bonus);
+      return `已额外领取 ${bonus} 金币！`;
     }
     this.resultRewardClaimed = true;
     storage.addItem('radarPulse', 1);
@@ -645,7 +881,46 @@ export class LevelRunner {
     return this.isChiliActive() ? base * 1.65 : base;
   }
 
+  updateRoulettePause(dt) {
+    if (!this.roulette) return false;
+    this.roulette.elapsed += dt;
+    if (this.roulette.elapsed < this.roulette.spinDuration) {
+      const step = Math.floor(this.roulette.elapsed / 0.07);
+      if (step !== this.roulette.tickStep) {
+        this.roulette.tickStep = step;
+        this.roulette.displayIdx = (this.roulette.displayIdx + 1) % MYSTERY_EVENTS.length;
+        audioManager.playSfx('tick', 0.5);
+      }
+    } else if (!this.roulette.locked) {
+      this.roulette.locked = true;
+      const targetIdx = MYSTERY_EVENTS.findIndex((e) => e.id === this.roulette.targetEvent.id);
+      if (targetIdx >= 0) this.roulette.displayIdx = targetIdx;
+      audioManager.playSfx('click', 0.85);
+      audioManager.vibrateShort('medium');
+    }
+
+    if (this.roulette.elapsed >= this.roulette.duration) {
+      const chosen = this.roulette.targetEvent;
+      this.roulette = null;
+      this.applyMysteryEvent(chosen);
+      return false;
+    }
+    return true;
+  }
+
   updateMysteryEffects(dt) {
+    if (this.bumpCooldown > 0) {
+      this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
+    }
+    if (this.bumpShakeTimer > 0) {
+      this.bumpShakeTimer = Math.max(0, this.bumpShakeTimer - dt);
+    }
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    }
+    if (this.hpHurtFlash > 0) {
+      this.hpHurtFlash = Math.max(0, this.hpHurtFlash - dt);
+    }
     if (this.radarPulseTimer > 0) {
       this.radarPulseTimer = Math.max(0, this.radarPulseTimer - dt);
     }
@@ -653,21 +928,6 @@ export class LevelRunner {
     if (this.eventBanner) {
       this.eventBanner.timer -= dt;
       if (this.eventBanner.timer <= 0) this.eventBanner = null;
-    }
-
-    if (this.roulette) {
-      this.roulette.elapsed += dt;
-      const step = Math.floor(this.roulette.elapsed / 0.075);
-      if (step !== this.roulette.tickStep) {
-        this.roulette.tickStep = step;
-        this.roulette.displayIdx = (this.roulette.displayIdx + 1) % MYSTERY_EVENTS.length;
-        audioManager.playSfx('tick', 0.45);
-      }
-      if (this.roulette.elapsed >= this.roulette.duration) {
-        const chosen = this.roulette.targetEvent;
-        this.roulette = null;
-        this.applyMysteryEvent(chosen);
-      }
     }
 
     for (const key of ['ink', 'banana', 'poison', 'chili', 'ice']) {
@@ -691,10 +951,19 @@ export class LevelRunner {
       this.world.setCameraTopDown(this.level, 1);
       this.world.setFogOpen();
       this.world.setTargetVisibleOpacity(0.95);
+      this.world.setIntroGuideOpacity(0);
+      const remain = Math.max(0, diff.previewTime - this.stateTime);
+      const beat = Math.max(1, Math.min(3, Math.ceil(remain)));
+      if (remain > 0 && beat !== this.lastCountdownBeat) {
+        this.lastCountdownBeat = beat;
+        audioManager.playSfx('tick', 0.72);
+        audioManager.vibrateShort('light');
+      }
       if (this.stateTime >= diff.previewTime) {
         this.launchNow();
       }
     } else if (this.state === GAME_STATES.TRANSITION_IN) {
+      this.world.setIntroGuideOpacity(0);
       const dur = 1.0;
       const t = Math.min(1, this.stateTime / dur);
       this.world.setCameraInterpolated(this.transitionFromPose, this.transitionToPose, t);
@@ -711,6 +980,27 @@ export class LevelRunner {
         this.stateTime = 0;
       }
     } else if (this.state === GAME_STATES.PLAYING) {
+      // Event Roulette FREEZES the entire 3D world until selection completes & triggers!
+      if (this.roulette) {
+        const stillPaused = this.updateRoulettePause(dt);
+        if (stillPaused) {
+          this.world.setCameraChase(this.carPos, this.heading);
+          this.world.updateWorld(dt, this.totalTime, {
+            carPos: this.carPos,
+            heading: this.heading,
+            speed: 0,
+            steerVisual: 0,
+            trailFadeMode: diff.trailMode === 'fade',
+            revealAllTrail: false,
+            shieldActive: this.shieldActive,
+            spinAngleOffset: 0,
+            iceDriftActive: this.isIceDriftActive(),
+            paused: true,
+          });
+          return;
+        }
+      }
+
       this.updateMysteryEffects(dt);
 
       const speed = this.getSpeed();
@@ -731,6 +1021,14 @@ export class LevelRunner {
       const stepDist = speed * dt;
       this.carPos.x += Math.sin(this.heading) * stepDist;
       this.carPos.z += Math.cos(this.heading) * stepDist;
+
+      // Solid physical collision resolution against all desert landmarks (crashes out if HP reaches 0!)
+      this.resolveLandmarkCollisions();
+      if (this.state !== GAME_STATES.PLAYING) {
+        this.world.setIntroGuideOpacity(0);
+        return;
+      }
+
       this.traveledDist += stepDist;
       this.distSinceLastSample += stepDist;
       this.distSinceLastVibrate += stepDist;
@@ -786,6 +1084,17 @@ export class LevelRunner {
           targetOp = Math.max(targetOp, 0.72 * fade);
         }
         this.world.setTargetVisibleOpacity(targetOp);
+
+        // Level 1 first-30% illuminated onboarding guide (smoothly fades across 30%..38%)
+        if (this.level.levelId === 1) {
+          const pFrac = this.traveledDist / this.targetLength;
+          const introOp = pFrac <= 0.30
+            ? 0.94
+            : Math.max(0, 0.94 * (1 - (pFrac - 0.30) / 0.08));
+          this.world.setIntroGuideOpacity(introOp);
+        } else {
+          this.world.setIntroGuideOpacity(0);
+        }
       }
 
       // Auto-finish conditions
@@ -806,6 +1115,7 @@ export class LevelRunner {
       this.world.setCameraInterpolated(this.transitionFromPose, this.transitionToPose, t);
       this.world.setFogLerp(fogNear, fogFar, 1 - t);
       this.world.setTargetVisibleOpacity(t * 0.95);
+      this.world.setIntroGuideOpacity(0);
       if (t >= 1) {
         this.enterResult();
       }
@@ -823,6 +1133,7 @@ export class LevelRunner {
       shieldActive: this.shieldActive && this.state === GAME_STATES.PLAYING,
       spinAngleOffset,
       iceDriftActive: this.isIceDriftActive() && this.state === GAME_STATES.PLAYING,
+      blinkHurt: this.invulnTimer > 0 && this.state === GAME_STATES.PLAYING,
     });
   }
 }

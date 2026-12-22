@@ -2,7 +2,7 @@ import THREE from '../libs/three';
 import { getTrailById, getVfxById } from '../config/assets-catalog';
 import { assetLoader } from '../core/asset-loader';
 
-const MAX_TREAD_BLOCKS = 480;
+const MAX_TREAD_BLOCKS = 720;
 const VERTS_PER_QUAD = 4;
 const INDICES_PER_QUAD = 6;
 

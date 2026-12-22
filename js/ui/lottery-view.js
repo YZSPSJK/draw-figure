@@ -1,7 +1,8 @@
-import { ECONOMY_CONFIG } from '../config/game-config';
+import { ECONOMY_CONFIG, LOTTERY_PITY_CONFIG } from '../config/game-config';
 import { LOTTERY_SLOTS, getItemById, getTrailById, getVehicleById, getVfxById } from '../config/assets-catalog';
 import { pickLotteryTaunt, pickLotteryWinTaunt } from '../config/taunts';
-import { renderTauntSlam, wrapTextLines } from './taunt-slam';
+import { renderTauntSlam } from './taunt-slam';
+import { PIXEL_PALETTE as P } from './ui-renderer';
 import { storage } from '../core/storage';
 import { assetLoader } from '../core/asset-loader';
 import { audioManager } from '../core/audio-manager';
@@ -30,15 +31,119 @@ function drawCoverImage(ctx, img, w, h) {
 
 const SYMBOL_COUNT = LOTTERY_SLOTS.length;
 
-function pickWeightedSlotIndex() {
+const FLAGSHIP_SSR_IDS = new Set([
+  'slot_ssr_ufo',
+  'slot_ssr_cyber',
+  'slot_ssr_trail_rainbow',
+  'slot_ssr_vfx_flame',
+]);
+
+function pickFromWeightedEntries(entries) {
   let total = 0;
-  for (const s of LOTTERY_SLOTS) total += s.weight;
+  for (const e of entries) total += e.weight;
+  if (total <= 0) return entries[0] ? entries[0].index : 0;
   let r = Math.random() * total;
-  for (let i = 0; i < LOTTERY_SLOTS.length; i++) {
-    r -= LOTTERY_SLOTS[i].weight;
-    if (r <= 0) return i;
+  for (const e of entries) {
+    r -= e.weight;
+    if (r <= 0) return e.index;
   }
-  return 0;
+  return entries[entries.length - 1].index;
+}
+
+function pickGuaranteedSSRIndex(preferFlagship = false) {
+  const allSSR = [];
+  const unownedSSR = [];
+  for (let i = 0; i < LOTTERY_SLOTS.length; i++) {
+    const s = LOTTERY_SLOTS[i];
+    if (s.rarity !== 'SSR') continue;
+    const mult = preferFlagship && FLAGSHIP_SSR_IDS.has(s.id) ? 2.2 : 1.0;
+    const entry = { index: i, weight: s.weight * mult };
+    allSSR.push(entry);
+    if (!storage.isLotterySlotOwned(s)) {
+      unownedSSR.push(entry);
+    }
+  }
+  // Always prioritize unowned SSRs so players never hit duplicate conversion on a milestone/pity pull
+  return pickFromWeightedEntries(unownedSSR.length > 0 ? unownedSSR : allSSR);
+}
+
+// 4-stage Onboarding + Long-term Soft/Hard Pity Selector
+function pickWeightedSlotIndex() {
+  const stats = storage.state.stats || {};
+  const drawNum = stats.totalDraws || 1; // already incremented by recordDrawUsage()
+  const drawsSinceSSR = stats.drawsSinceLastSSR || 0;
+  const onboardingDone = Boolean(stats.onboardingSSRGranted);
+
+  // Stage 1 (Draw #1 — Warmup): Guaranteed high-value usable reward (200 coins / trial / utility item)
+  if (drawNum === LOTTERY_PITY_CONFIG.ONBOARDING_WARMUP_DRAW && !onboardingDone) {
+    const warmupWeights = {
+      slot_coins_lg: 30,
+      slot_trial_rainbow: 22,
+      slot_trial_vfx_flame: 22,
+      slot_item_drone: 9,
+      slot_item_radar: 9,
+      slot_item_shield: 8,
+    };
+    const entries = [];
+    for (let i = 0; i < LOTTERY_SLOTS.length; i++) {
+      const w = warmupWeights[LOTTERY_SLOTS[i].id];
+      if (w > 0) entries.push({ index: i, weight: w });
+    }
+    if (entries.length > 0) return pickFromWeightedEntries(entries);
+  }
+
+  // Stage 2 (Draws #2..4 — Buildup): Positive usable pool (items + trials + moderate coins), holding SSR for hook
+  if (drawNum > LOTTERY_PITY_CONFIG.ONBOARDING_WARMUP_DRAW && drawNum < LOTTERY_PITY_CONFIG.ONBOARDING_HOOK_DRAW && !onboardingDone) {
+    const entries = [];
+    for (let i = 0; i < LOTTERY_SLOTS.length; i++) {
+      const s = LOTTERY_SLOTS[i];
+      if (s.rarity === 'SSR') continue;
+      // Slightly trim 60-coin filler during buildup so early pulls feel rewarding
+      const w = s.id === 'slot_coins_sm' ? 14 : s.weight;
+      entries.push({ index: i, weight: w });
+    }
+    if (entries.length > 0) return pickFromWeightedEntries(entries);
+  }
+
+  // Stage 3 (Draw #5 — Onboarding Hook): Guaranteed unowned SSR prioritizing flagship vehicle/trail/vfx
+  if (drawNum === LOTTERY_PITY_CONFIG.ONBOARDING_HOOK_DRAW && !onboardingDone) {
+    return pickGuaranteedSSRIndex(true);
+  }
+
+  // Stage 4 (Normal + Long-term Soft/Hard Pity)
+  const nextMissCount = drawsSinceSSR + 1;
+  if (nextMissCount >= LOTTERY_PITY_CONFIG.HARD_PITY_MAX) {
+    return pickGuaranteedSSRIndex(false);
+  }
+
+  // Soft pity ramp from draw 30..39 since last SSR (hard pity guarantees unowned SSR at draw 40)
+  const softSteps = Math.max(0, nextMissCount - LOTTERY_PITY_CONFIG.SOFT_PITY_START + 1);
+  const ssrBoostTotal = softSteps * LOTTERY_PITY_CONFIG.SOFT_PITY_STEP_WEIGHT;
+
+  let unownedSSRWeight = 0;
+  let allSSRWeight = 0;
+  for (const s of LOTTERY_SLOTS) {
+    if (s.rarity === 'SSR') {
+      allSSRWeight += s.weight;
+      if (!storage.isLotterySlotOwned(s)) unownedSSRWeight += s.weight;
+    }
+  }
+
+  const entries = [];
+  for (let i = 0; i < LOTTERY_SLOTS.length; i++) {
+    const s = LOTTERY_SLOTS[i];
+    let w = s.weight;
+    if (ssrBoostTotal > 0 && s.rarity === 'SSR') {
+      const isUnowned = !storage.isLotterySlotOwned(s);
+      if (unownedSSRWeight > 0) {
+        if (isUnowned) w += ssrBoostTotal * (s.weight / unownedSSRWeight);
+      } else if (allSSRWeight > 0) {
+        w += ssrBoostTotal * (s.weight / allSSRWeight);
+      }
+    }
+    entries.push({ index: i, weight: w });
+  }
+  return pickFromWeightedEntries(entries);
 }
 
 function randomOtherIndex(excludeA, excludeB = -1) {
@@ -51,138 +156,69 @@ function randomOtherIndex(excludeA, excludeB = -1) {
   return idx;
 }
 
-// Crisp custom glowing vector symbol renderer for the 3x3 slot reels (looks great on all devices)
+// Crisp 16-bit retro pixel badge renderer for the 3x3 slot reels
 function drawSlotSymbolGraphic(ctx, slot, cx, cy, size, highlight = false) {
-  const r = size * 0.36;
+  const r = size * 0.34;
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(Math.round(cx), Math.round(cy));
 
-  // Glowing emblem backing disc
   const isSSR = slot.rarity === 'SSR';
-  const bgGrad = ctx.createRadialGradient(0, -r * 0.2, 2, 0, 0, r * 1.15);
-  if (isSSR) {
-    bgGrad.addColorStop(0, '#FEF08A');
-    bgGrad.addColorStop(0.55, '#A855F7');
-    bgGrad.addColorStop(1, '#581C87');
+  const boxS = Math.round(r * 1.9);
+  const bx = -Math.round(boxS / 2);
+  const by = -Math.round(boxS / 2) - 5;
+
+  // CC0 Pocket Panels Oak Cream icon frame (gold selected for SSR / payline highlight)
+  const frameImg = assetLoader.getImage(isSSR || highlight ? 'px_icon_frame_sel' : 'px_icon_frame');
+  if (frameImg) {
+    ctx.drawImage(frameImg, bx, by, boxS, boxS);
   } else {
-    bgGrad.addColorStop(0, slot.accent);
-    bgGrad.addColorStop(0.65, slot.color);
-    bgGrad.addColorStop(1, '#0F172A');
+    ctx.fillStyle = P.ink;
+    ctx.fillRect(bx + 2, by + 3, boxS, boxS);
+    ctx.fillStyle = isSSR ? P.goldBright : (highlight ? P.goldLight : P.creamAlt);
+    ctx.fillRect(bx, by, boxS, boxS);
+    ctx.strokeStyle = isSSR ? P.redDark : P.ink;
+    ctx.lineWidth = isSSR || highlight ? 2.4 : 1.8;
+    ctx.strokeRect(bx, by, boxS, boxS);
   }
 
-  if (highlight || isSSR) {
-    ctx.beginPath();
-    ctx.arc(0, -4, r + (highlight ? 4.5 : 2.5), 0, Math.PI * 2);
-    ctx.fillStyle = isSSR ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.25)';
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.arc(0, -4, r, 0, Math.PI * 2);
-  ctx.fillStyle = bgGrad;
-  ctx.fill();
-  ctx.lineWidth = isSSR ? 2.4 : 1.5;
-  ctx.strokeStyle = isSSR ? '#FEF08A' : 'rgba(255,255,255,0.45)';
-  ctx.stroke();
-
-  // Custom image icon (if user placed icon PNG per ASSETS_MANIFEST.md) or crisp vector fallback
   const customIcon = assetLoader.getImage(getSlotIconAssetKey(slot));
   if (customIcon) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, -4, r * 0.88, 0, Math.PI * 2);
-    ctx.clip();
-    const iconSize = r * 1.76;
-    ctx.drawImage(customIcon, -iconSize / 2, -4 - iconSize / 2, iconSize, iconSize);
-    ctx.restore();
-  } else if (slot.id === 'slot_ssr_ufo') {
-    // Glowing UFO saucer
-    ctx.fillStyle = '#38BDF8';
-    ctx.beginPath();
-    ctx.arc(0, -8, r * 0.42, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = '#E879F9';
-    ctx.beginPath();
-    ctx.ellipse(0, -5, r * 0.72, r * 0.25, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#4ADE80';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.45, -5);
-    ctx.lineTo(r * 0.45, -5);
-    ctx.stroke();
-  } else if (slot.id === 'slot_ssr_cyber') {
-    // Cyber neon bike silhouette
-    ctx.strokeStyle = '#22D3EE';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(-r * 0.36, -1, r * 0.22, 0, Math.PI * 2);
-    ctx.arc(r * 0.36, -1, r * 0.22, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#F43F5E';
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.42, -5);
-    ctx.lineTo(0, -14);
-    ctx.lineTo(r * 0.46, -6);
-    ctx.lineTo(r * 0.15, -1);
-    ctx.closePath();
-    ctx.fill();
-  } else if (slot.id === 'slot_ssr_trail_rainbow' || slot.id === 'slot_trial_rainbow') {
-    // Luminous rainbow arcs
-    const bands = ['#F43F5E', '#FACC15', '#4ADE80', '#38BDF8'];
-    for (let i = 0; i < bands.length; i++) {
-      ctx.beginPath();
-      ctx.arc(0, 3, r * (0.64 - i * 0.12), Math.PI, 0);
-      ctx.strokeStyle = bands[i];
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-  } else if (slot.id === 'slot_trial_vfx_flame' || slot.id === 'slot_ssr_vfx_flame' || slot.id === 'slot_ssr_trail_flame') {
-    // Stylized flame
-    ctx.fillStyle = '#FB923C';
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.72);
-    ctx.quadraticCurveTo(r * 0.55, -2, 0, r * 0.42);
-    ctx.quadraticCurveTo(-r * 0.55, -2, 0, -r * 0.72);
-    ctx.fill();
-    ctx.fillStyle = '#FEF08A';
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.35);
-    ctx.quadraticCurveTo(r * 0.26, 0, 0, r * 0.28);
-    ctx.quadraticCurveTo(-r * 0.26, 0, 0, -r * 0.35);
-    ctx.fill();
+    const pad = 4;
+    ctx.drawImage(customIcon, bx + pad, by + pad, boxS - pad * 2, boxS - pad * 2);
   } else if (slot.type === 'coins') {
-    // Shiny gold coin emblem
-    ctx.fillStyle = '#FACC15';
-    ctx.beginPath();
-    ctx.arc(0, -4, r * 0.56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#FEF08A';
+    ctx.fillStyle = P.goldBright;
+    ctx.fillRect(bx + 8, by + 8, boxS - 16, boxS - 16);
+    ctx.strokeStyle = P.ink;
     ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#92400E';
-    ctx.font = `900 ${Math.round(r * 0.75)}px sans-serif`;
+    ctx.strokeRect(bx + 8, by + 8, boxS - 16, boxS - 16);
+    ctx.fillStyle = P.ink;
+    ctx.font = `900 ${Math.round(r * 0.78)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('¥', 0, -3);
+    ctx.fillText('¥', 0, -4);
   } else {
-    // Item badge icon
     ctx.font = `${Math.round(r * 1.08)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(slot.icon, 0, -3);
+    ctx.fillText(slot.icon, 0, -4);
   }
 
-  // Crisp label below icon
+  // Crisp dark-ink label below badge (high contrast on cream reel drum!)
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isSSR ? '#FEF08A' : '#F8FAFC';
-  ctx.font = `800 ${Math.max(9.5, Math.round(size * 0.135))}px sans-serif`;
+  ctx.fillStyle = isSSR ? P.redDark : P.ink;
+  ctx.font = `900 ${Math.max(9.5, Math.round(size * 0.135))}px sans-serif`;
   ctx.fillText(slot.shortLabel, 0, r + 6);
 
   if (isSSR) {
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = P.red;
+    ctx.fillRect(-15, by - 7, 30, 12);
+    ctx.strokeStyle = P.ink;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-15, by - 7, 30, 12);
+    ctx.fillStyle = '#FEF08A';
     ctx.font = '900 8px sans-serif';
-    ctx.fillText('SSR', 0, -r - 2);
+    ctx.fillText('SSR', 0, by - 0.5);
   }
 
   ctx.restore();
@@ -346,6 +382,7 @@ export class LotteryView {
 
     this.wonIndex = pickWeightedSlotIndex();
     this.wonSlot = LOTTERY_SLOTS[this.wonIndex];
+    storage.recordLotteryOutcome(this.wonSlot.rarity === 'SSR');
     this.revealTaunt = null;
     this.tauntSlamDismissed = false;
     this.phase = 'SPINNING';
@@ -429,8 +466,8 @@ export class LotteryView {
         this.wonOutcomeText = `永久解锁限定载具「${v.name}」！`;
       } else {
         this.wonIsDuplicate = true;
-        storage.addCoins(slot.duplicateCoins || 360);
-        this.wonOutcomeText = `已拥有「${v.name}」，自动折算 🪙 ${slot.duplicateCoins || 360}`;
+        storage.addCoins(slot.duplicateCoins || 200);
+        this.wonOutcomeText = `已拥有「${v.name}」，自动折算 🪙 ${slot.duplicateCoins || 200}`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('vehicle', slot.vehicleId);
@@ -442,8 +479,8 @@ export class LotteryView {
         this.wonOutcomeText = `永久解锁限定车辙「${t.name}」！`;
       } else {
         this.wonIsDuplicate = true;
-        storage.addCoins(slot.duplicateCoins || 320);
-        this.wonOutcomeText = `已拥有「${t.name}」，自动折算 🪙 ${slot.duplicateCoins || 320}`;
+        storage.addCoins(slot.duplicateCoins || 180);
+        this.wonOutcomeText = `已拥有「${t.name}」，自动折算 🪙 ${slot.duplicateCoins || 180}`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('trail', slot.trailId);
@@ -455,8 +492,8 @@ export class LotteryView {
         this.wonOutcomeText = `永久解锁限定拖尾「${vfx.name}」！`;
       } else {
         this.wonIsDuplicate = true;
-        storage.addCoins(slot.duplicateCoins || 300);
-        this.wonOutcomeText = `已拥有「${vfx.name}」，自动折算 🪙 ${slot.duplicateCoins || 300}`;
+        storage.addCoins(slot.duplicateCoins || 160);
+        this.wonOutcomeText = `已拥有「${vfx.name}」，自动折算 🪙 ${slot.duplicateCoins || 160}`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('vfx', slot.vfxId);
@@ -613,46 +650,56 @@ export class LotteryView {
       return;
     }
 
-    // === 1. COSMIC NEON ARCADE BACKGROUND ===
-    const bgImg = assetLoader.getImage('ui_lottery_bg');
-    if (bgImg) {
+    // === 1. CLASSIC 16-BIT RETRO ARCADE CARNIVAL BACKGROUND (pixel art JPG + dynamic spin rays) ===
+    const bgImg = assetLoader.getImage('px_bg_lottery_retro');
+    if (bgImg && bgImg.width > 0 && bgImg.height > 0) {
       drawCoverImage(ctx, bgImg, w, h);
+      if (this.phase === 'SPINNING') {
+        ctx.save();
+        const rayCx = w / 2;
+        const rayCy = h * 0.42;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2 + this.time * 1.8;
+          ctx.beginPath();
+          ctx.moveTo(rayCx, rayCy);
+          ctx.arc(rayCx, rayCy, Math.max(w, h) * 0.82, a, a + 0.2);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(254, 240, 138, ${0.08 + beatPulse * 0.06})`;
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     } else {
-      const bgGrad = ctx.createRadialGradient(w / 2, h * 0.42, 24, w / 2, h * 0.46, h * 0.74);
-      bgGrad.addColorStop(0, '#3B0764');
-      bgGrad.addColorStop(0.45, '#11092B');
-      bgGrad.addColorStop(1, '#050614');
-      ctx.fillStyle = bgGrad;
+      ctx.fillStyle = '#7F1D1D';
       ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      const rayCx = w / 2;
+      const rayCy = h * 0.42;
+      const speedBoost = this.phase === 'SPINNING' ? 1.6 : 0.28;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + this.time * speedBoost;
+        ctx.beginPath();
+        ctx.moveTo(rayCx, rayCy);
+        ctx.arc(rayCx, rayCy, Math.max(w, h) * 0.82, a, a + 0.24);
+        ctx.closePath();
+        ctx.fillStyle = i % 2 === 0
+          ? `rgba(180, 83, 9, ${0.42 + beatPulse * 0.1})`
+          : `rgba(153, 27, 27, ${0.55 + beatPulse * 0.08})`;
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
-    // Beat-synced additive light rays & floating dust
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const rayCx = w / 2;
-    const rayCy = h * 0.42;
-    const speedBoost = this.phase === 'SPINNING' ? 2.1 : 0.42;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + this.time * speedBoost;
-      ctx.beginPath();
-      ctx.moveTo(rayCx, rayCy);
-      ctx.arc(rayCx, rayCy, Math.max(w, h) * 0.78, a, a + 0.13);
-      ctx.closePath();
-      ctx.fillStyle = i % 2 === 0
-        ? `rgba(236, 72, 153, ${0.05 + beatPulse * 0.06})`
-        : `rgba(34, 211, 238, ${0.05 + beatPulse * 0.06})`;
-      ctx.fill();
-    }
     for (const d of this.ambientDust) {
-      ctx.beginPath();
-      ctx.arc(d.x * w, d.y * h, d.r * (1 + beatPulse * 0.35), 0, Math.PI * 2);
-      ctx.fillStyle = d.hue;
-      ctx.globalAlpha = 0.42;
-      ctx.fill();
+      const sz = Math.max(4, Math.round(d.r * 2.2));
+      ctx.fillStyle = d.hue === '#38BDF8' ? '#FEF08A' : (d.hue === '#F472B6' ? '#FB923C' : '#FACC15');
+      ctx.globalAlpha = 0.52;
+      ctx.fillRect(Math.round(d.x * w), Math.round(d.y * h), sz, sz);
     }
-    ctx.restore();
+    ctx.globalAlpha = 1;
 
-    // === 2. TOP BAR ===
+    // === 2. TOP BAR & RETRO ARCADE MARQUEE TITLE ===
     const busy = this.phase === 'SPINNING' || this.phase === 'PAYLINE_WIN';
     ui.drawButton({
       id: 'lot_back',
@@ -660,49 +707,38 @@ export class LotteryView {
       y: safeTop,
       w: 70,
       h: 34,
-      r: 17,
       label: '← 首页',
-      bg: 'rgba(15, 23, 42, 0.78)',
-      border: 'rgba(56, 189, 248, 0.5)',
+      bg: P.cream,
+      textColor: P.ink,
       fontSize: 13,
       disabled: busy,
       onClick: () => actions.onBackHome(),
     });
 
-    ui.fillRoundRect(96, safeTop, 114, 34, 17, 'rgba(15, 23, 42, 0.84)');
-    ui.strokeRoundRect(96, safeTop, 114, 34, 17, 'rgba(250, 204, 21, 0.65)', 1.2);
-    ctx.fillStyle = '#FACC15';
-    ctx.font = '700 14px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`🪙 ${storage.state.coins}`, 108, safeTop + 17);
+    ui.drawCoinPill(96, safeTop, 114, 34, storage.state.coins);
 
-    // Neon Header Plaque (lightweight stroked glow instead of CPU shadowBlur)
+    // Classic Retro Arcade Marquee Plaque
     const titleY = safeTop + 62;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const tGrad = ctx.createLinearGradient(w * 0.2, titleY - 14, w * 0.8, titleY + 14);
-    tGrad.addColorStop(0, '#FEF08A');
-    tGrad.addColorStop(0.5, '#F472B6');
-    tGrad.addColorStop(1, '#22D3EE');
-    ctx.font = '900 26px sans-serif';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = 'rgba(236, 72, 153, 0.45)';
-    ctx.strokeText('⚡ 霓虹幸运拉杆机 ⚡', w / 2, titleY);
-    ctx.fillStyle = tGrad;
-    ctx.fillText('⚡ 霓虹幸运拉杆机 ⚡', w / 2, titleY);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-    ctx.font = '600 12px sans-serif';
-    ctx.fillText('一拉 3×3 滚动 · 中排连线赢载具、车辙印与拖尾特效', w / 2, titleY + 26);
+    ctx.font = '900 25px sans-serif';
+    ctx.lineJoin = 'miter';
+    ctx.lineWidth = 6;
+    ctx.fillStyle = P.ink;
+    ctx.fillText('★ 复古幸运拉杆机 ★', w / 2 + 2, titleY + 3);
+    ctx.strokeStyle = P.ink;
+    ctx.strokeText('★ 复古幸运拉杆机 ★', w / 2, titleY);
+    ctx.fillStyle = P.goldBright;
+    ctx.fillText('★ 复古幸运拉杆机 ★', w / 2, titleY);
     ctx.restore();
 
-    // === 3. 3x3 SLOT MACHINE CABINET + RIGHT PULL LEVER ===
-    const cabW = Math.min(286, w - 64);
-    const cabH = Math.min(286, Math.max(230, h * 0.36));
-    const cabX = Math.round((w - cabW - 26) / 2);
-    const cabY = titleY + 48;
+    // === 3. 3x3 RETRO SLOT CABINET + RIGHT PULL LEVER ===
+    const cabSize = Math.min(312, w - 52, Math.max(250, Math.round(h * 0.39)));
+    const cabW = cabSize;
+    const cabH = cabSize;
+    const cabX = Math.round((w - cabW - 22) / 2);
+    const cabY = titleY + 30;
 
     this.renderSlotCabinet(ui, cabX, cabY, cabW, cabH, beatPulse, actions);
 
@@ -711,7 +747,7 @@ export class LotteryView {
     const coinLeft = storage.getCoinDrawsRemaining();
     const videoLeft = storage.getVideoDrawsRemaining();
 
-    const btnY = cabY + cabH + 26;
+    const btnY = cabY + cabH + 24;
     const btnW = Math.min(320, w - 36);
     const btnX = (w - btnW) / 2;
 
@@ -721,15 +757,12 @@ export class LotteryView {
         x: btnX,
         y: btnY,
         w: btnW,
-        h: 54,
-        r: 18,
-        label: `🎰 每日免费拉杆 (${freeLeft})`,
-        sublabel: '点击按钮或下拉右侧拉杆启动',
-        bg: '#EC4899',
-        bgEnd: '#8B5CF6',
-        border: '#FDE047',
-        glow: 'rgba(236, 72, 153, 0.65)',
-        fontSize: 18,
+        h: 52,
+        label: `每日免费拉杆 (${freeLeft})`,
+        bg: P.orange,
+        textColor: '#FFFFFF',
+        glow: true,
+        fontSize: 17.5,
         disabled: busy,
         onClick: () => actions.onDrawFree(),
       });
@@ -739,14 +772,11 @@ export class LotteryView {
         x: btnX,
         y: btnY,
         w: btnW,
-        h: 54,
-        r: 18,
-        label: videoLeft > 0 ? `🎬 看视频启动拉杆 (${videoLeft}/${ECONOMY_CONFIG.DAILY_VIDEO_DRAW_LIMIT})` : '今日视频启动次数已用完',
-        sublabel: videoLeft > 0 ? '看完视频立得 1 次 3×3 抽取机会' : '明天再来试试手气吧',
-        bg: '#D946EF',
-        bgEnd: '#06B6D4',
-        border: '#F5D0FE',
-        glow: 'rgba(34, 211, 238, 0.55)',
+        h: 52,
+        label: videoLeft > 0 ? `看视频拉杆 (${videoLeft}/${ECONOMY_CONFIG.DAILY_VIDEO_DRAW_LIMIT})` : '今日视频次数已用完',
+        bg: P.orange,
+        textColor: '#FFFFFF',
+        glow: true,
         fontSize: 16,
         disabled: busy || videoLeft <= 0,
         onClick: () => actions.onDrawVideo(),
@@ -760,14 +790,12 @@ export class LotteryView {
       y: btnY + 64,
       w: btnW,
       h: 46,
-      r: 15,
       label: coinLeft > 0
         ? `🪙 ${ECONOMY_CONFIG.COIN_DRAW_COST} 金币启动一次（今日剩 ${coinLeft}/${ECONOMY_CONFIG.DAILY_COIN_DRAW_LIMIT} 次）`
         : '今日金币启动已达上限 (5/5)',
-      bg: '#1E293B',
-      bgEnd: '#334155',
-      border: coinLeft > 0 && canAffordCoin ? '#FACC15' : 'rgba(148,163,184,0.25)',
-      textColor: coinLeft > 0 && canAffordCoin ? '#FEF08A' : '#94A3B8',
+      bg: coinLeft > 0 && canAffordCoin ? P.cream : P.creamDark,
+      border: coinLeft > 0 && canAffordCoin ? P.gold : P.ink,
+      textColor: coinLeft > 0 && canAffordCoin ? P.ink : P.inkMuted,
       fontSize: 13.5,
       disabled: busy || coinLeft <= 0,
       onClick: () => actions.onDrawCoin(),
@@ -780,56 +808,58 @@ export class LotteryView {
 
   renderSlotCabinet(ui, x, y, w, h, beatPulse, actions) {
     const ctx = ui.ctx;
+    const cabinetImg = assetLoader.getImage('px_slot_cabinet');
 
-    // Outer neon aura glow (layered cheap rounded rects instead of 36px CPU shadowBlur)
     ctx.save();
-    const auraColor = this.phase === 'PAYLINE_WIN'
-      ? 'rgba(250, 204, 21, 0.24)'
-      : `rgba(236, 72, 153, ${0.14 + beatPulse * 0.14})`;
-    ui.fillRoundRect(x - 7, y - 7, w + 14, h + 14, 29, auraColor);
-    ui.fillRoundRect(x - 3, y - 3, w + 6, h + 6, 25, auraColor);
-    const frameGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    frameGrad.addColorStop(0, '#1E1B4B');
-    frameGrad.addColorStop(0.5, '#0F172A');
-    frameGrad.addColorStop(1, '#311042');
-    ui.fillRoundRect(x, y, w, h, 22, frameGrad);
+    let winX;
+    let winY;
+    let winW;
+    let winH;
 
-    // Metallic neon border
-    const borderGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    borderGrad.addColorStop(0, '#FACC15');
-    borderGrad.addColorStop(0.5, '#EC4899');
-    borderGrad.addColorStop(1, '#22D3EE');
-    ui.strokeRoundRect(x, y, w, h, 22, borderGrad, 3.2);
+    if (cabinetImg) {
+      // Exact transparent inner window measured from slot_cabinet_frame.png (X: 0.172..0.824, Y: 0.176..0.824)
+      winX = Math.round(x + w * 0.168);
+      winY = Math.round(y + h * 0.172);
+      winW = Math.round(w * 0.664);
+      winH = Math.round(h * 0.656);
+    } else {
+      ui.drawPixelPanel(x, y, w, h, {
+        fill: '#B91C1C',
+        border: P.ink,
+        accent: this.phase === 'PAYLINE_WIN' ? P.goldBright : P.gold,
+        shadow: 6,
+      });
 
-    // Chasing marquee bulbs along top & bottom edges of cabinet
-    const chase = Math.floor(this.time * (this.phase === 'SPINNING' ? 20 : 6));
-    for (let i = 0; i < 11; i++) {
-      const bx = x + 20 + (i / 10) * (w - 40);
-      const litTop = (i + chase) % 3 === 0;
-      const litBot = (10 - i + chase) % 3 === 0;
-      ctx.beginPath();
-      ctx.arc(bx, y + 9, litTop ? 3.2 : 2.1, 0, Math.PI * 2);
-      ctx.fillStyle = litTop ? (i % 2 === 0 ? '#FEF08A' : '#38BDF8') : 'rgba(148,163,184,0.35)';
-      ctx.fill();
+      const chase = Math.floor(this.time * (this.phase === 'SPINNING' ? 20 : 6));
+      for (let i = 0; i < 11; i++) {
+        const bx = Math.round(x + 18 + (i / 10) * (w - 36));
+        const litTop = (i + chase) % 3 === 0;
+        const litBot = (10 - i + chase) % 3 === 0;
+        ctx.fillStyle = P.ink;
+        ctx.fillRect(bx - 4, y + 6, 8, 8);
+        ctx.fillStyle = litTop ? '#FEF08A' : '#78350F';
+        ctx.fillRect(bx - 3, y + 7, 6, 6);
 
-      ctx.beginPath();
-      ctx.arc(bx, y + h - 9, litBot ? 3.2 : 2.1, 0, Math.PI * 2);
-      ctx.fillStyle = litBot ? (i % 2 === 0 ? '#F472B6' : '#FEF08A') : 'rgba(148,163,184,0.35)';
-      ctx.fill();
+        ctx.fillStyle = P.ink;
+        ctx.fillRect(bx - 4, y + h - 14, 8, 8);
+        ctx.fillStyle = litBot ? '#FEF08A' : '#78350F';
+        ctx.fillRect(bx - 3, y + h - 13, 6, 6);
+      }
+
+      const padX = 16;
+      const padY = 20;
+      winX = x + padX;
+      winY = y + padY;
+      winW = w - padX * 2;
+      winH = h - padY * 2;
     }
 
-    // Inner 3x3 Reel Viewport Window
-    const padX = 16;
-    const padY = 20;
-    const winX = x + padX;
-    const winY = y + padY;
-    const winW = w - padX * 2;
-    const winH = h - padY * 2;
-    const colGap = 6;
+    const colGap = 4;
     const colW = (winW - colGap * 2) / 3;
     const cellH = winH / 3;
 
-    ui.fillRoundRect(winX - 2, winY - 2, winW + 4, winH + 4, 14, '#050816');
+    ctx.fillStyle = P.ink;
+    ctx.fillRect(winX - 3, winY - 3, winW + 6, winH + 6);
 
     for (let c = 0; c < 3; c++) {
       const reel = this.reels[c];
@@ -837,14 +867,13 @@ export class LotteryView {
       const isSuspenseCol = c === 2 && this.isSuspenseThirdReel && !reel.stopped && this.reels[1].stopped;
 
       ctx.save();
-      ui.roundRectPath(rx, winY, colW, winH, 10);
+      ctx.beginPath();
+      ctx.rect(rx, winY, colW, winH);
       ctx.clip();
 
-      // Column background
-      ctx.fillStyle = isSuspenseCol ? '#2E1065' : '#0B1120';
+      ctx.fillStyle = isSuspenseCol ? P.goldLight : P.cream;
       ctx.fillRect(rx, winY, colW, winH);
 
-      // Draw visible symbols (-2 .. +2 relative to reel.pos)
       const baseInt = Math.floor(reel.pos);
       const frac = reel.pos - baseInt;
       const midCenterY = winY + winH / 2;
@@ -857,122 +886,149 @@ export class LotteryView {
         drawSlotSymbolGraphic(ctx, sym, rx + colW / 2, sy, Math.min(colW, cellH), isMiddleWin);
       }
 
-      // Vertical speed-blur neon streaks while rolling fast
       if (!reel.stopped && (reel.elapsed / reel.duration) < 0.72) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-        ctx.fillRect(rx + 4, winY, 3, winH);
-        ctx.fillRect(rx + colW - 7, winY, 3, winH);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+        ctx.fillRect(rx + 4, winY, 4, winH);
+        ctx.fillRect(rx + colW - 8, winY, 4, winH);
       }
 
-      // Cylindrical glass shadow at top & bottom of drum
-      const topShade = ctx.createLinearGradient(rx, winY, rx, winY + cellH * 0.75);
-      topShade.addColorStop(0, 'rgba(2, 6, 23, 0.78)');
-      topShade.addColorStop(1, 'rgba(2, 6, 23, 0)');
+      const topShade = ctx.createLinearGradient(rx, winY, rx, winY + cellH * 0.65);
+      topShade.addColorStop(0, 'rgba(42, 26, 16, 0.34)');
+      topShade.addColorStop(1, 'rgba(42, 26, 16, 0)');
       ctx.fillStyle = topShade;
-      ctx.fillRect(rx, winY, colW, cellH * 0.75);
+      ctx.fillRect(rx, winY, colW, cellH * 0.65);
 
-      const botShade = ctx.createLinearGradient(rx, winY + winH - cellH * 0.75, rx, winY + winH);
-      botShade.addColorStop(0, 'rgba(2, 6, 23, 0)');
-      botShade.addColorStop(1, 'rgba(2, 6, 23, 0.78)');
+      const botShade = ctx.createLinearGradient(rx, winY + winH - cellH * 0.65, rx, winY + winH);
+      botShade.addColorStop(0, 'rgba(42, 26, 16, 0)');
+      botShade.addColorStop(1, 'rgba(42, 26, 16, 0.34)');
       ctx.fillStyle = botShade;
-      ctx.fillRect(rx, winY + winH - cellH * 0.75, colW, cellH * 0.75);
+      ctx.fillRect(rx, winY + winH - cellH * 0.65, colW, cellH * 0.65);
       ctx.restore();
 
-      // Column glass frame (flashes gold on SSR suspense third reel!)
-      ui.strokeRoundRect(
-        rx,
-        winY,
-        colW,
-        winH,
-        10,
-        isSuspenseCol ? (beatPulse > 0.3 ? '#FACC15' : '#EC4899') : 'rgba(56, 189, 248, 0.3)',
-        isSuspenseCol ? 2.6 : 1.2
-      );
+      ctx.strokeStyle = isSuspenseCol ? (beatPulse > 0.3 ? P.goldBright : P.red) : P.ink;
+      ctx.lineWidth = isSuspenseCol ? 3 : 2;
+      ctx.strokeRect(rx, winY, colW, winH);
     }
 
-    // === CENTER PAYLINE LASER FRAME (Middle row of 3x3) ===
     const payY = winY + cellH;
     const isWinFlash = this.phase === 'PAYLINE_WIN';
-    ctx.save();
     if (isWinFlash) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = `rgba(250, 204, 21, ${0.22 + 0.18 * Math.sin(this.paylineTimer * 30)})`;
+      ctx.fillStyle = `rgba(250, 204, 21, ${0.24 + 0.16 * Math.sin(this.paylineTimer * 30)})`;
       ctx.fillRect(winX, payY, winW, cellH);
     }
-    ctx.restore();
 
-    ui.strokeRoundRect(
-      winX - 2,
-      payY,
-      winW + 4,
-      cellH,
-      10,
-      isWinFlash ? '#FEF08A' : 'rgba(250, 204, 21, 0.78)',
-      isWinFlash ? 3 : 2
-    );
+    ctx.strokeStyle = isWinFlash ? '#FEF08A' : P.gold;
+    ctx.lineWidth = isWinFlash ? 3.5 : 2.5;
+    ctx.strokeRect(winX - 2, payY, winW + 4, cellH);
 
-    // Left & Right Payline Pointer Triangles
+    // Draw ornate crimson-gold pixel cabinet bezel cleanly OVER the reels!
+    if (cabinetImg) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(cabinetImg, x, y, w, h);
+    }
+
     const payMidY = payY + cellH / 2;
-    ctx.fillStyle = '#FACC15';
+    ctx.fillStyle = P.goldBright;
+    ctx.strokeStyle = P.ink;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(winX + 4, payMidY);
-    ctx.lineTo(winX - 10, payMidY - 8);
-    ctx.lineTo(winX - 10, payMidY + 8);
+    ctx.lineTo(winX - 11, payMidY - 9);
+    ctx.lineTo(winX - 11, payMidY + 9);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
 
     ctx.beginPath();
     ctx.moveTo(winX + winW - 4, payMidY);
-    ctx.lineTo(winX + winW + 10, payMidY - 8);
-    ctx.lineTo(winX + winW + 10, payMidY + 8);
+    ctx.lineTo(winX + winW + 11, payMidY - 9);
+    ctx.lineTo(winX + winW + 11, payMidY + 9);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
 
-    // === RIGHT-SIDE TACTILE PULL LEVER ===
-    const baseW = 14;
-    const baseH = 54;
-    const baseX = x + w;
-    const baseY = y + h * 0.44 - baseH / 2;
-    ui.fillRoundRect(baseX - 2, baseY, baseW, baseH, 6, '#334155');
-    ui.strokeRoundRect(baseX - 2, baseY, baseW, baseH, 6, '#94A3B8', 1.2);
+    // === 16-BIT PIXEL ART PULL LEVER (brass mount + chrome shaft + glossy ruby knob) ===
+    const mountW = 24;
+    const mountH = 56;
+    const baseX = x + w - (cabinetImg ? 18 : 2);
+    const baseY = Math.round(y + h * 0.48 - mountH / 2);
 
-    const pivotX = baseX + baseW - 2;
-    const pivotY = baseY + baseH / 2;
-    const armLen = 78;
-    // Lever moves from UP (-armLen) down to DOWN (+armLen * 0.85) as leverPull goes 0 -> 1
-    const knobX = pivotX + 10;
-    const knobY = pivotY - armLen * (1 - this.leverPull * 1.85);
+    const mountImg = assetLoader.getImage('px_slot_lever_mount');
+    const knobImg = assetLoader.getImage('px_slot_lever_knob');
+    ctx.imageSmoothingEnabled = false;
 
-    ctx.strokeStyle = '#E2E8F0';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
+    if (mountImg) {
+      ctx.drawImage(mountImg, Math.round(baseX), baseY, mountW, mountH);
+    } else {
+      ui.drawPixelPanel(baseX, baseY, mountW, mountH, { fill: P.wood, shadow: 3, bevel: false });
+    }
+
+    // Track socket center moves vertically inside dark slot groove as player pulls lever!
+    const slotX = Math.round(baseX + mountW * 0.52);
+    const slotY = Math.round(baseY + 14 + this.leverPull * (mountH - 28));
+    const armOutX = Math.round(baseX + mountW + 10);
+    const armLen = 72;
+    const knobX = armOutX;
+    const knobY = Math.round(slotY - armLen * (1 - this.leverPull * 1.9));
+
+    // Pixel-stepped horizontal hinge + vertical metallic chrome shaft with #2a1b14 outline
+    ctx.strokeStyle = P.ink;
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'square';
+    ctx.lineJoin = 'miter';
     ctx.beginPath();
-    ctx.moveTo(pivotX, pivotY);
+    ctx.moveTo(slotX, slotY);
+    ctx.lineTo(armOutX, slotY);
     ctx.lineTo(knobX, knobY);
     ctx.stroke();
 
-    // Glowing Red/Gold Pull Knob
-    ctx.save();
-    ctx.shadowColor = '#F43F5E';
-    ctx.shadowBlur = 14 + beatPulse * 6;
-    const knobGrad = ctx.createRadialGradient(knobX - 4, knobY - 4, 2, knobX, knobY, 17);
-    knobGrad.addColorStop(0, '#FEF08A');
-    knobGrad.addColorStop(0.45, '#F43F5E');
-    knobGrad.addColorStop(1, '#881337');
-    ctx.beginPath();
-    ctx.arc(knobX, knobY, 16, 0, Math.PI * 2);
-    ctx.fillStyle = knobGrad;
-    ctx.fill();
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#D6C7B2';
+    ctx.lineWidth = 6;
     ctx.stroke();
-    ctx.restore();
 
-    // Save generous touch hitbox around lever for dragging or tapping
+    ctx.strokeStyle = '#FFF8E7';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(slotX + 1, slotY - 1);
+    ctx.lineTo(armOutX - 1, slotY - 1);
+    ctx.lineTo(knobX - 1, knobY);
+    ctx.stroke();
+
+    // Glossy 16-bit ruby-red arcade ball knob + golden ferrule collar
+    const kw = 30;
+    const kh = 33;
+    if (knobImg) {
+      ctx.drawImage(knobImg, Math.round(knobX - kw / 2), Math.round(knobY - kh + 6), kw, kh);
+    } else {
+      const kr = 14;
+      ctx.fillStyle = P.ink;
+      ctx.fillRect(Math.round(knobX - kr), Math.round(knobY - kr + 2), kr * 2, kr * 2);
+      ctx.fillStyle = P.red;
+      ctx.fillRect(Math.round(knobX - kr + 2), Math.round(knobY - kr + 2), kr * 2 - 4, kr * 2 - 4);
+      ctx.fillStyle = P.goldBright;
+      ctx.fillRect(Math.round(knobX - kr + 5), Math.round(knobY - kr + 5), 6, 6);
+    }
+
+    // Subtle animated pixel "下拉" cue beneath knob when IDLE
+    if (this.phase === 'IDLE' && !this.leverDragging) {
+      const bob = Math.round(Math.sin(this.time * 5) * 3);
+      const tagX = Math.round(knobX - 16);
+      const tagY = Math.round(knobY + 12 + bob);
+      ctx.fillStyle = P.ink;
+      ctx.fillRect(tagX, tagY, 32, 16);
+      ctx.fillStyle = P.goldBright;
+      ctx.fillRect(tagX + 2, tagY + 2, 28, 12);
+      ctx.fillStyle = P.ink;
+      ctx.font = '900 9.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('▼拉', knobX, tagY + 8);
+    }
+
     this.leverBounds = {
       x: baseX - 10,
       y: y + 10,
-      w: 58,
+      w: 62,
       h: h - 20,
     };
     if (this.phase === 'IDLE') {
@@ -989,7 +1045,7 @@ export class LotteryView {
     const w = ui.width;
     const h = ui.height;
 
-    ctx.fillStyle = 'rgba(5, 8, 22, 0.78)';
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.72)';
     ctx.fillRect(0, 0, w, h);
 
     this.renderParticles(ctx);
@@ -997,7 +1053,7 @@ export class LotteryView {
     const isRare = this.wonSlot.rarity === 'rare';
     const hasTaunt = Boolean(this.revealTaunt);
 
-    // Stage 1 (0.0s .. 1.65s): Full-width IN-YOUR-FACE arcade slam before revealing card!
+    // Stage 1 (0.0s .. 1.65s): Full-width IN-YOUR-FACE retro pixel arcade slam!
     const slamTotal = 1.65;
     if (hasTaunt && !this.tauntSlamDismissed && this.revealTime < slamTotal) {
       renderTauntSlam(ui, {
@@ -1017,12 +1073,12 @@ export class LotteryView {
       return;
     }
 
-    // Stage 2: Reward card pops in cleanly with a larger, bold 15px quote callout
+    // Stage 2: Clean warm retro parchment reward card (no persistent taunt box after slam!)
     const cardElapsed = this.tauntSlamDismissed ? 0.3 : Math.max(0, this.revealTime - slamTotal);
     const pop = Math.min(1, cardElapsed / 0.24);
     const scale = 0.78 + 0.22 * (1 - Math.pow(1 - pop, 3));
     const cardW = Math.min(316, w - 32);
-    const cardH = hasTaunt ? 318 : 252;
+    const cardH = 248;
 
     ctx.save();
     ctx.translate(w / 2, h / 2);
@@ -1031,54 +1087,23 @@ export class LotteryView {
 
     const cx = (w - cardW) / 2;
     const cy = (h - cardH) / 2;
-    ui.fillRoundRect(cx, cy, cardW, cardH, 22, '#0F172A');
-    ui.strokeRoundRect(cx, cy, cardW, cardH, 22, this.wonSlot.accent, 2.4);
+    ui.drawPixelPanel(cx, cy, cardW, cardH, {
+      fill: isRare ? P.goldLight : P.cream,
+      shadow: 6,
+      variant: isRare ? 'gold' : 'ornate',
+    });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = this.wonSlot.accent;
-    ctx.font = '800 16px sans-serif';
-    ctx.fillText(isRare ? '✨ 三连稀有好礼 ✨' : '🎉 恭喜获得', w / 2, cy + 30);
+    ctx.fillStyle = isRare ? P.redDark : P.woodLight;
+    ctx.font = '900 16px sans-serif';
+    ctx.fillText(isRare ? '★ 三连稀有好礼 ★' : '恭喜获得', w / 2, cy + 30);
 
     drawSlotSymbolGraphic(ctx, this.wonSlot, w / 2, cy + 98, 92, true);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 17px sans-serif';
-    ctx.fillText(this.wonOutcomeText, w / 2, cy + 160);
-
-    if (hasTaunt) {
-      const boxX = cx + 14;
-      const boxY = cy + 178;
-      const boxW = cardW - 28;
-      const boxH = 62;
-      ui.fillRoundRect(
-        boxX,
-        boxY,
-        boxW,
-        boxH,
-        14,
-        isRare ? 'rgba(66, 32, 6, 0.88)' : 'rgba(54, 14, 76, 0.88)'
-      );
-      ui.strokeRoundRect(
-        boxX,
-        boxY,
-        boxW,
-        boxH,
-        14,
-        isRare ? 'rgba(250, 204, 21, 0.88)' : 'rgba(236, 72, 153, 0.78)',
-        1.6
-      );
-
-      ctx.font = '800 15px sans-serif';
-      const lines = wrapTextLines(ctx, `${isRare ? '👑 ' : '🎰 '}${this.revealTaunt.text}`, boxW - 22, 2);
-      ctx.fillStyle = isRare ? '#FEF08A' : '#FFFFFF';
-      if (lines.length === 1) {
-        ctx.fillText(lines[0], w / 2, boxY + boxH / 2);
-      } else {
-        ctx.fillText(lines[0], w / 2, boxY + 21);
-        ctx.fillText(lines[1], w / 2, boxY + 43);
-      }
-    }
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 17px sans-serif';
+    ctx.fillText(this.wonOutcomeText, w / 2, cy + 162);
     ctx.restore();
 
     const btnY = (h - cardH) / 2 + cardH - 58;
@@ -1088,11 +1113,9 @@ export class LotteryView {
       y: btnY,
       w: 180,
       h: 44,
-      r: 22,
       label: '开心收下',
-      bg: '#2563EB',
-      bgEnd: '#06B6D4',
-      border: '#BAE6FD',
+      bg: P.orange,
+      bgEnd: '#C2410C',
       fontSize: 16,
       onClick: () => {
         this.closeReveal();
@@ -1108,127 +1131,62 @@ export class LotteryView {
     const t = this.revealTime;
 
     if (t < 0.35) {
-      ctx.fillStyle = 'rgba(4, 3, 18, 0.96)';
+      ctx.fillStyle = '#7F1D1D';
       ctx.fillRect(0, 0, w, h);
       const u = t / 0.35;
-      const orbR = Math.max(8, (1 - u) * 140);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const flareImg = assetLoader.getImage('ui_ssr_flare', 'particle_glow_orb');
-      if (flareImg) {
-        const s = orbR * 3.8;
-        ctx.translate(w / 2, h / 2);
-        ctx.rotate(t * 4.2);
-        ctx.drawImage(flareImg, -s / 2, -s / 2, s, s);
-      } else {
-        const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, orbR * 2.2);
-        g.addColorStop(0, '#FFFFFF');
-        g.addColorStop(0.35, '#FACC15');
-        g.addColorStop(0.7, '#A855F7');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(w / 2, h / 2, orbR * 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
+      const boxS = Math.max(16, Math.round((1 - u) * 200));
+      ctx.fillStyle = P.goldBright;
+      ctx.fillRect(Math.round(w / 2 - boxS / 2), Math.round(h / 2 - boxS / 2), boxS, boxS);
+      ctx.strokeStyle = P.ink;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(Math.round(w / 2 - boxS / 2), Math.round(h / 2 - boxS / 2), boxS, boxS);
       return;
     }
 
     const dropT = t - 0.35;
 
-    const topScrim = ctx.createLinearGradient(0, 0, 0, h * 0.34);
-    topScrim.addColorStop(0, 'rgba(6, 4, 24, 0.94)');
-    topScrim.addColorStop(1, 'rgba(6, 4, 24, 0)');
-    ctx.fillStyle = topScrim;
-    ctx.fillRect(0, 0, w, h * 0.34);
-
-    const botScrim = ctx.createLinearGradient(0, h * 0.66, 0, h);
-    botScrim.addColorStop(0, 'rgba(6, 4, 24, 0)');
-    botScrim.addColorStop(0.4, 'rgba(6, 4, 24, 0.88)');
-    botScrim.addColorStop(1, 'rgba(6, 4, 24, 0.98)');
-    ctx.fillStyle = botScrim;
-    ctx.fillRect(0, h * 0.66, w, h * 0.34);
-
-    // Twin Golden & Purple Vertical Energy Pillars (AI texture if present, else gradient fallback)
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const pillarW = Math.min(260, w * 0.68) * (0.85 + beatPulse * 0.25);
-    const pillarImg = assetLoader.getImage('ui_light_pillar');
-    if (pillarImg) {
-      ctx.globalAlpha = 0.78 + beatPulse * 0.22;
-      ctx.drawImage(pillarImg, w / 2 - pillarW * 0.65, 0, pillarW * 1.3, h);
-      ctx.globalAlpha = 1;
-    } else {
-      const pGrad = ctx.createLinearGradient(w / 2 - pillarW / 2, 0, w / 2 + pillarW / 2, 0);
-      pGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
-      pGrad.addColorStop(0.28, 'rgba(168, 85, 247, 0.34)');
-      pGrad.addColorStop(0.5, 'rgba(254, 240, 138, 0.52)');
-      pGrad.addColorStop(0.72, 'rgba(34, 211, 238, 0.34)');
-      pGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
-      ctx.fillStyle = pGrad;
-      ctx.fillRect(w / 2 - pillarW / 2, 0, pillarW, h);
-    }
-
-    // Rotating SSR Flare behind center 3D showcase
-    const ssrFlareImg = assetLoader.getImage('ui_ssr_flare');
-    if (ssrFlareImg) {
-      ctx.save();
-      ctx.translate(w / 2, h * 0.5);
-      ctx.rotate(this.time * 0.65);
-      const flareS = Math.min(w, h) * (0.82 + beatPulse * 0.14);
-      ctx.globalAlpha = 0.52;
-      ctx.drawImage(ssrFlareImg, -flareS / 2, -flareS / 2, flareS, flareS);
-      ctx.restore();
-    }
-
-    if (dropT < 0.75) {
-      const su = dropT / 0.75;
-      const shockImg = assetLoader.getImage('ui_shockwave_ring', 'world_showcase_holo');
-      if (shockImg) {
-        const ringS = (60 + su * w * 1.9);
-        ctx.save();
-        ctx.globalAlpha = (1 - su) * 0.92;
-        ctx.translate(w / 2, h * 0.5);
-        ctx.rotate(su * 1.8);
-        ctx.drawImage(shockImg, -ringS / 2, -ringS / 2, ringS, ringS);
-        ctx.restore();
-      } else {
-        ctx.beginPath();
-        ctx.arc(w / 2, h * 0.5, 30 + su * w * 0.95, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(254, 240, 138, ${(1 - su) * 0.9})`;
-        ctx.lineWidth = 10 * (1 - su) + 2;
-        ctx.stroke();
-      }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + this.time * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(w / 2, h * 0.48);
+      ctx.arc(w / 2, h * 0.48, Math.max(w, h) * 0.78, a, a + 0.14);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(254, 240, 138, ${0.14 + beatPulse * 0.1})`;
+      ctx.fill();
     }
     ctx.restore();
 
     this.renderParticles(ctx);
 
-    if (dropT < 0.28) {
-      ctx.fillStyle = `rgba(255, 252, 230, ${(1 - dropT / 0.28) * 0.85})`;
+    if (dropT < 0.25) {
+      ctx.fillStyle = `rgba(255, 248, 231, ${(1 - dropT / 0.25) * 0.8})`;
       ctx.fillRect(0, 0, w, h);
     }
 
     const slam = Math.min(1, dropT / 0.22);
     const slamScale = 1.65 - 0.65 * slam;
     ctx.save();
-    ctx.translate(w / 2, (ui.safeTop || 44) + 72);
+    ctx.translate(w / 2, (ui.safeTop || 44) + 64);
     ctx.scale(slamScale, slamScale);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#FFD700';
-    ctx.shadowBlur = 24;
-    ctx.fillStyle = '#FEF08A';
-    ctx.font = '900 32px sans-serif';
+    ctx.font = '900 28px sans-serif';
+    ctx.lineJoin = 'miter';
+    ctx.lineWidth = 6;
+    ctx.fillStyle = P.ink;
+    ctx.fillText('★ 三连 SSR 超级大奖 ★', 3, 4);
+    ctx.strokeStyle = P.ink;
+    ctx.strokeText('★ 三连 SSR 超级大奖 ★', 0, 0);
+    ctx.fillStyle = P.goldBright;
     ctx.fillText('★ 三连 SSR 超级大奖 ★', 0, 0);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#F472B6';
-    ctx.font = '800 18px sans-serif';
-    ctx.fillText(this.wonSlot.label, 0, 36);
+
+    ui.drawPixelPanel(-118, 22, 236, 30, { fill: P.redDark, accent: P.goldBright, shadow: 3, bevel: false });
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = '900 15px sans-serif';
+    ctx.fillText(this.wonSlot.label, 0, 37);
     ctx.restore();
 
-    // Lucky-draw SSR celebration quote: docked bold pill after the giant slam finishes
     const ssrSlamElapsed = dropT - 0.12;
     const ssrSlamActive = Boolean(
       this.revealTaunt &&
@@ -1236,52 +1194,36 @@ export class LotteryView {
       ssrSlamElapsed >= 0 &&
       ssrSlamElapsed < 1.95
     );
-    if (this.revealTaunt && !ssrSlamActive && dropT >= 0.12) {
-      const pillW = Math.min(324, w - 28);
-      const pillX = (w - pillW) / 2;
-      const pillY = (ui.safeTop || 44) + 126;
-      ctx.save();
-      ctx.font = '800 15px sans-serif';
-      const lines = wrapTextLines(ctx, `👑 ${this.revealTaunt.text}`, pillW - 24, 2);
-      const pillH = lines.length > 1 ? 52 : 36;
-      ui.fillRoundRect(pillX, pillY, pillW, pillH, 14, 'rgba(46, 16, 101, 0.88)');
-      ui.strokeRoundRect(pillX, pillY, pillW, pillH, 14, 'rgba(250, 204, 21, 0.88)', 1.6);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#FEF08A';
-      if (lines.length === 1) {
-        ctx.fillText(lines[0], w / 2, pillY + pillH / 2);
-      } else {
-        ctx.fillText(lines[0], w / 2, pillY + 17);
-        ctx.fillText(lines[1], w / 2, pillY + 36);
-      }
-      ctx.restore();
-    }
 
     const safeBot = ui.safeBottom || 18;
+    const cardW = Math.min(328, w - 28);
+    const cardX = (w - cardW) / 2;
+    const cardH = this.wonIsDuplicate ? 104 : 162;
+    const cardY = h - safeBot - cardH - 6;
+    ui.drawPixelPanel(cardX, cardY, cardW, cardH, { fill: P.goldLight, accent: P.gold, shadow: 5, variant: 'gold' });
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = '700 15px sans-serif';
-    ctx.fillText(this.wonOutcomeText, w / 2, h - safeBot - 150);
+    ctx.fillStyle = P.ink;
+    ctx.font = '800 14px sans-serif';
+    ctx.fillText(this.wonOutcomeText, w / 2, cardY + 24);
 
-    const btnW = Math.min(310, w - 40);
-    const btnX = (w - btnW) / 2;
+    const btnW = cardW - 28;
+    const btnX = cardX + 14;
 
     if (!this.wonIsDuplicate) {
       ui.drawButton({
         id: 'ssr_equip',
         x: btnX,
-        y: h - safeBot - 128,
+        y: cardY + 44,
         w: btnW,
-        h: 52,
-        r: 18,
+        h: 48,
         label: '⚡ 立即装备上场',
-        bg: '#F59E0B',
-        bgEnd: '#EC4899',
+        bg: P.orange,
+        bgEnd: '#C2410C',
         border: '#FEF08A',
-        glow: 'rgba(250, 204, 21, 0.7)',
-        fontSize: 18,
+        glow: true,
+        fontSize: 16.5,
         onClick: () => {
           if (this.wonSlot.type === 'vehicle') storage.equipVehicle(this.wonSlot.vehicleId);
           if (this.wonSlot.type === 'trail') storage.equipTrail(this.wonSlot.trailId);
@@ -1292,40 +1234,37 @@ export class LotteryView {
       });
     }
 
-    const rowY = h - safeBot - 62;
-    const halfW = (btnW - 12) / 2;
+    const rowY = cardY + cardH - 56;
+    const halfW = (btnW - 10) / 2;
     ui.drawButton({
       id: 'ssr_share',
       x: btnX,
       y: rowY,
       w: halfW,
-      h: 46,
-      r: 14,
+      h: 44,
       label: '🔥 炫耀给好友',
-      bg: '#7C3AED',
-      border: '#DDD6FE',
-      fontSize: 15,
+      bg: P.green,
+      bgEnd: P.greenDark,
+      fontSize: 14.5,
       onClick: () => actions.onShareSSR(this.wonSlot.label),
     });
 
     ui.drawButton({
       id: 'ssr_continue',
-      x: btnX + halfW + 12,
+      x: btnX + halfW + 10,
       y: rowY,
       w: halfW,
-      h: 46,
-      r: 14,
+      h: 44,
       label: '继续拉杆',
-      bg: '#1E293B',
-      border: 'rgba(148,163,184,0.4)',
-      fontSize: 15,
+      bg: P.creamAlt,
+      textColor: P.ink,
+      fontSize: 14.5,
       onClick: () => {
         this.closeReveal();
         actions.onRevealClosed();
       },
     });
 
-    // Giant IN-YOUR-FACE golden SSR slam across the screen center (tappable to dismiss early)
     if (ssrSlamActive) {
       renderTauntSlam(ui, {
         taunt: this.revealTaunt,
@@ -1344,30 +1283,19 @@ export class LotteryView {
   }
 
   renderParticles(ctx) {
-    const sparkSprite = assetLoader.getImage('particle_star_spark', 'particle_glow_orb');
-    const runeSprite = assetLoader.getImage('particle_cyber_rune');
+    const retroColors = [P.goldBright, P.orange, P.red, P.green, P.sky, P.cream];
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       const alpha = Math.max(0, 1 - p.life / p.maxLife);
+      const sz = Math.max(4, Math.round(p.size * 1.45));
+      const px = Math.round(p.x - sz / 2);
+      const py = Math.round(p.y - sz / 2);
       ctx.globalAlpha = alpha;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      if (sparkSprite && !p.streak) {
-        const img = (runeSprite && i % 5 === 0) ? runeSprite : sparkSprite;
-        const s = p.size * 3.1;
-        ctx.drawImage(img, -s / 2, -s / 2, s, s);
-      } else {
-        ctx.fillStyle = p.color;
-        if (p.streak) {
-          ctx.fillRect(-p.size * 1.8, -1.5, p.size * 3.6, 3);
-        } else {
-          ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
-        }
-      }
-      ctx.restore();
+      ctx.fillStyle = P.ink;
+      ctx.fillRect(px - 1, py - 1, sz + 2, sz + 2);
+      ctx.fillStyle = retroColors[i % retroColors.length];
+      ctx.fillRect(px, py, sz, sz);
     }
     ctx.restore();
   }

@@ -30,18 +30,19 @@ export const PHYSICS = {
   MAX_TURN_RATE_NORMAL: 2.15,
   MAX_TURN_RATE_FAST: 2.6,
   SWIPE_SMOOTHING: 14.0,
-  // Auto-finish thresholds
+  // Auto-finish thresholds (calibrated for 2x expanded maps)
   FINISH_MIN_PROGRESS: 0.72,
-  FINISH_RADIUS: 2.2,
+  FINISH_RADIUS: 3.4,
   OVERDRIVE_RATIO: 1.48,
-  TRAIL_SAMPLE_DIST: 0.45,
-  VIBRATE_STEP_DIST: 0.75,
+  TRAIL_SAMPLE_DIST: 0.55,
+  VIBRATE_STEP_DIST: 0.9,
+  CAR_COLLISION_RADIUS: 1.05,
 };
 
 export const SCORING_CONFIG = {
-  RESAMPLE_STEP: 0.65,
-  FULL_TOLERANCE_RADIUS: 1.65,
-  ZERO_TOLERANCE_RADIUS: 4.6,
+  RESAMPLE_STEP: 0.9,
+  FULL_TOLERANCE_RADIUS: 2.45,
+  ZERO_TOLERANCE_RADIUS: 6.8,
   WIDE_WHEEL_BONUS: 1.25,
   PEEK_PENALTY: 5,
   PEEK_DURATION: 1.3,
@@ -56,14 +57,30 @@ export const ECONOMY_CONFIG = {
   INITIAL_COINS: 180,
   DAILY_FREE_DRAWS: 1,
   DAILY_COIN_DRAW_LIMIT: 5,
-  COIN_DRAW_COST: 120,
+  COIN_DRAW_COST: 160,
   DAILY_VIDEO_DRAW_LIMIT: 5,
-  PASS_COIN_BASE: 45,
-  STAR_COIN_BONUS: 20,
-  FIRST_CLEAR_BONUS: 50,
-  TRIAL_DROP_CHANCE: 0.42,
+  PASS_COIN_BASE: 35,
+  STAR_COIN_BONUS: 18,
+  FIRST_CLEAR_BONUS: 45,
+  FAIL_COIN_BASE: 10,
+  COIN_BURST_POOL: [30, 40, 50, 60, 70],
+  TRIAL_DROP_CHANCE: 0.25,
+  AD_DOUBLE_MULTIPLIER: 2.0, // Applies to base settlement only (does not stack multiplicatively with in-game 2x buff)
   INTERSTITIAL_INTERVAL_GAMES: 4,
   INTERSTITIAL_GRACE_SECONDS: 180,
+};
+
+// 4-stage Lottery Onboarding & Long-Term Soft/Hard Pity State Machine:
+// Stage 1 (draw #1): Warmup — high-value usable reward (200 coins / trial / utility item)
+// Stage 2 (draws #2..4): Buildup — positive usable pool, builds pull anticipation
+// Stage 3 (draw #5): Hook — guaranteed unowned SSR (prioritizing flagship vehicles / rainbow trail / flame vfx)
+// Stage 4 (draw #6+): Normal 4.5% SSR pool + soft pity from 30 draws & hard pity at 40 draws (unowned SSR first)
+export const LOTTERY_PITY_CONFIG = {
+  ONBOARDING_WARMUP_DRAW: 1,
+  ONBOARDING_HOOK_DRAW: 5,
+  SOFT_PITY_START: 30,
+  SOFT_PITY_STEP_WEIGHT: 5.5,
+  HARD_PITY_MAX: 40,
 };
 
 export const SCORE_RANKS = [

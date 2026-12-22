@@ -1,4 +1,4 @@
-# 《寻迹漂移 3D》特效与美术素材替换清单（AI 生成指南）
+# 《跑了个圈》特效与美术素材替换清单（素材包 + AI 生成指南）
 
 > **更新时间**：2026-12-18  
 > **当前包体状态**：已全部集成 **33 张** AI 2D 特效、场景贴图与 UI 图标素材（原 35MB 源图已全部缩放优化并转透明通道，最终 `assets/` 总体积仅 **1.5MB**，加上代码与音频整包约 **2.55MB**，远低于微信小游戏 4MB 主包限制；原图目录 `assets_src/` 已加入 `project.config.json` 的打包忽略列表）。  
@@ -197,6 +197,37 @@
 
 | # | 状态 | 素材名称 | 存储路径与文件名 | 规格 / 体积 | AI 英文提示词 |
 |---|---|---|---|---|---|
-| 1 | ✅ 已生成接入 | 首页立体艺术字 Logo | `assets/ui/logo_title.png` | 512×183 透明 PNG · 160KB | `Bold stylized 3D arcade racing mobile game title logo on pure solid pitch-black (#000000) background: dynamic slightly italicized metallic-glossy game logo lettering reading EXACTLY "寻迹漂移 3D", bright golden-yellow (#FEF08A) to vivid sunset-orange (#F97316) glossy beveled fill, thick dark navy-bronze 3D extruded outline, subtle neon cyan (#22D3EE) speed swoosh and glowing tire-track sparkle curving underneath, centered horizontally, landscape 16:9` |
+| 1 | ✅ 已替换为像素风 Logo | 首页像素风主标题艺术字 Logo（跑了个圈） | `assets/ui/logo_title.png` | 512×128 透明 PNG · 106KB | `16-bit SNES classic retro arcade racing game pixel-art title logo reading "跑了个圈"` |
 | 2 | ✅ 已生成接入 | 冰冻打滑全屏冰霜边框 | `assets/vfx/ui/fx_ice_vignette.png` | 256×256 透明 PNG · 59KB | `Stylized game HUD screen-edge status vignette VFX texture on pure solid pitch-black (#000000) background: sparkling icy cyan-blue (#38BDF8) and crystal white (#E0F2FE) frozen frost crystals, jagged translucent ice shards, and delicate icy mist framing ONLY the outer border edges while center 65% is completely pure black and empty, no text, square 1:1` |
 | 3 | ⏳ 额度触顶待补 | 微信转发分享封面图 (5:4) | `assets/ui/share_cover.jpg` | `500×400` JPG（约 40–60KB，放入即自动生效） | `Vibrant stylized 3D casual mobile racing game promotional share-card artwork (5:4 horizontal aspect ratio): a cute chunky bright-orange desert dune go-kart with a helmeted driver drifting heroically across sunlit golden desert sand dunes, leaving a dazzling glowing electric-cyan and rainbow chevron energy trail curving behind it, with a glowing crystal-gold "?" mystery item cube floating ahead on the track, stylized low-poly desert cacti, a cute red-roofed windmill, and warm blue-gold sky in the background, Pixar/Nintendo-like casual 3D game art style, bright vivid colors, NO text, NO logos, NO UI buttons, 5:4 landscape` |
+
+
+---
+
+## 八、经典复古像素风 UI 素材升级部署记录（✅ 已全部接入）
+
+> 已优先采用 **Itch.io CC0 免费可商用素材包 `Pocket Panels: Oak & Cream` (`parts/2x/`)** 作为全局核心九宫格面板、木质按钮、图标框与进度条，并搭配 `assets_src/像素风格素材生成/` 的 10 张 16-bit 复古像素背景、精装雕花弹窗、彩色九宫格按钮、中空 3×3 拉杆机壳及《跑了个圈》像素 Logo，全部去底/裁切压缩后部署至 `assets/ui/pixel/` 与 `assets/ui/logo_title.png`（同时已清理不再使用的旧霓虹底图与光柱特效，主包体积稳控在 4MB 以内）。
+
+### A. 优先采用的 CC0 现成素材包部件（`Pocket Panels Oak Cream` · `assets/ui/pixel/pack_*.png`）
+
+| # | 状态 | 资产键 (`ASSET_REGISTRY`) | 部署路径 | 用途 |
+|---|---|---|---|---|
+| 1 | ✅ 已接入 | `px_panel_window` | `assets/ui/pixel/pack_panel_window.png` | 选关/商店/签到/结算顶部标准橡木米白九宫格面板 |
+| 2 | ✅ 已接入 | `px_panel_dialog` | `assets/ui/pixel/pack_panel_dialog.png` | 顶部金币栏、关卡胶囊、紧凑提示条九宫格面板 |
+| 3 | ✅ 已接入 | `px_panel_inset` | `assets/ui/pixel/pack_panel_inset.png` | 设置项内凹行面板 |
+| 4 | ✅ 已接入 | `px_btn_wood` | `assets/ui/pixel/pack_btn_wood.png` | 商店「预览」原木像素九宫格按钮 |
+| 5 | ✅ 已接入 | `px_btn_disabled` | `assets/ui/pixel/pack_btn_disabled.png` | 禁用/未解锁态像素九宫格按钮 |
+| 6 | ✅ 已接入 | `px_icon_frame` / `px_icon_frame_sel` | `assets/ui/pixel/pack_icon_frame*.png` | 商店/签到/拉杆机/问号事件图标普通与金边选中像素框 |
+| 7 | ✅ 已接入 | `px_bar_frame` / `px_bar_fill_xp` / `px_bar_fill_prog` | `assets/ui/pixel/pack_bar_*.png` | 局内实时进度条与广告模拟进度条 |
+
+### B. 补充精装 16-bit 复古像素素材（`assets/ui/pixel/` + `assets/ui/logo_title.png`）
+
+| # | 状态 | 素材名称 | 实际部署路径 | 规格 / 体积 |
+|---|---|---|---|---|
+| 1 | ✅ 已接入 | 精装雕花木框九宫格面板 | `assets/ui/pixel/panel_cream_ornate.png` | `128×128` 透明 PNG · 26KB（弹窗/结算底卡/转盘） |
+| 2 | ✅ 已接入 | 皇家鎏金红宝石 SSR 九宫格面板 | `assets/ui/pixel/panel_gold_ssr.png` | `128×128` 透明 PNG · 31KB（SSR卡/三星关/7日大奖） |
+| 3 | ✅ 已接入 | 复古橙红/天蓝/翡翠绿/米白九宫格按钮 | `assets/ui/pixel/btn_{orange,blue,green,cream}_9slice.png` | `160×44` 透明 PNG · 9–12KB/张 |
+| 4 | ✅ 已接入 | 商店/选关/签到全屏沙漠像素底图 | `assets/ui/pixel/bg_menu_desert_pixel.jpg` | `540×960` JPG · 70KB |
+| 5 | ✅ 已接入 | 复古红金幸运拉杆机全屏背景 | `assets/ui/pixel/bg_lottery_retro_pixel.jpg` | `540×960` JPG · 114KB |
+| 6 | ✅ 已接入 | 复古 3×3 老虎机中空像素机壳框架 | `assets/ui/pixel/slot_cabinet_frame.png` | `256×256` 透明中空 PNG · 83KB |
+| 7 | ✅ 已接入 | 《跑了个圈》16-bit 像素风主标题 Logo | `assets/ui/logo_title.png` | `512×128` 透明 PNG · 106KB |

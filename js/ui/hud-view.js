@@ -3,6 +3,7 @@ import { getTrailById, getVfxById } from '../config/assets-catalog';
 import { MYSTERY_EVENTS } from '../config/mystery-events';
 import { assetLoader } from '../core/asset-loader';
 import { storage } from '../core/storage';
+import { PIXEL_PALETTE as P } from './ui-renderer';
 
 export class HudView {
   constructor() {
@@ -22,68 +23,78 @@ export class HudView {
       this.renderActiveScreenEffects(ui, runner);
     }
 
-    // === 1. MINIMALIST TOP FLOATING HUD ===
+    // === 1. MINIMALIST TOP FLOATING RETRO PIXEL HUD ===
     ui.drawButton({
       id: 'hud_home',
       x: 12,
       y: topY,
       w: 58,
       h: 32,
-      r: 16,
       label: '首页',
-      bg: 'rgba(15, 23, 42, 0.72)',
-      border: 'rgba(148, 163, 184, 0.35)',
+      bg: P.cream,
+      textColor: P.ink,
       fontSize: 13,
       onClick: () => actions.onBackHome(),
     });
 
     const lvlPillW = Math.min(182, w - 165);
     const lvlPillX = 78;
-    ui.fillRoundRect(lvlPillX, topY, lvlPillW, 32, 16, 'rgba(15, 23, 42, 0.72)');
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 13px sans-serif';
+    ui.drawPixelPanel(lvlPillX, topY, lvlPillW, 32, { fill: P.cream, shadow: 3, bevel: false });
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`第${runner.level.levelId}关 · ${runner.level.name}`, lvlPillX + lvlPillW / 2, topY + 16);
 
-    // Phase banner / Progress bar
+    // Phase banner / Progress bar + Impactful 3-2-1-GO! Countdown (unobstructed above track)
     if (runner.state === GAME_STATES.PREVIEW) {
-      const remain = Math.max(0, runner.level.difficulty.previewTime - runner.stateTime);
-      ui.fillRoundRect(w / 2 - 108, topY + 42, 216, 30, 15, 'rgba(14, 116, 144, 0.88)');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 13px sans-serif';
-      ctx.fillText(`👀 记住路线与❓箱 · ${remain.toFixed(1)}s`, w / 2, topY + 57);
+      const total = Math.max(1, runner.level.difficulty.previewTime || 3);
+      const remain = Math.max(0.001, total - runner.stateTime);
+      const step = Math.max(1, Math.min(3, Math.ceil(remain)));
+      const beatElapsed = Math.max(0, Math.min(1, step - remain));
+      const palette = step === 3
+        ? { top: '#FF7A7A', bot: '#DC2626', spark: '#FEF08A' }
+        : (step === 2
+          ? { top: '#FDBA74', bot: '#EA580C', spark: '#FEF08A' }
+          : { top: '#FEF08A', bot: '#F59E0B', spark: '#FFFFFF' });
+      this.renderArcadeCountdown(ui, `${step}`, beatElapsed, palette, false, topY);
+    } else if (runner.state === GAME_STATES.TRANSITION_IN) {
+      if (runner.stateTime < 0.82) {
+        this.renderArcadeCountdown(
+          ui,
+          'GO!',
+          Math.min(1, runner.stateTime / 0.82),
+          { top: '#86EFAC', bot: '#16A34A', spark: '#FEF08A' },
+          true,
+          topY
+        );
+      }
     } else if (runner.state === GAME_STATES.PLAYING) {
       const pct = runner.getProgressPercent();
-      const barW = 152;
-      const bx = (w - barW) / 2;
-      const by = topY + 44;
-      ui.fillRoundRect(bx, by, barW, 16, 8, 'rgba(15, 23, 42, 0.72)');
-      ui.fillRoundRect(bx + 2, by + 2, (barW - 4) * (pct / 100), 12, 6, '#38BDF8');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 10.5px sans-serif';
-      ctx.fillText(`进度 ${pct}%`, w / 2, by + 8);
+      const barW = 148;
+      const bx = (w - barW) / 2 + 12;
+      const by = topY + 42;
+      ui.drawPixelProgressBar(bx, by, barW, 24, pct / 100, 'xp');
+      ctx.fillStyle = P.ink;
+      ctx.font = '900 11px sans-serif';
+      ctx.fillText(`${pct}%`, bx + barW / 2, by + 12.5);
 
       // Active buff/debuff badges & Mario-Kart roulette / event banner
       this.renderMysteryStatusAndRoulette(ui, runner, topY);
     } else if (runner.state === GAME_STATES.TRANSITION_OUT) {
-      ui.fillRoundRect(w / 2 - 74, topY + 42, 148, 30, 15, 'rgba(249, 115, 22, 0.9)');
+      ui.drawPixelPanel(w / 2 - 66, topY + 42, 132, 28, { fill: P.orange, border: P.ink, shadow: 3, bevel: false });
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 13px sans-serif';
-      ctx.fillText('🚁 航拍升空验收中...', w / 2, topY + 57);
+      ctx.font = '900 13px sans-serif';
+      ctx.fillText('航拍验收中...', w / 2, topY + 56);
     }
 
-    // Active trial trail/vfx subtle badge (left side)
-    if ((runner.activeTrailInfo.isTrial || (runner.activeVfxInfo && runner.activeVfxInfo.isTrial)) && runner.state !== GAME_STATES.RESULT) {
-      const label = runner.activeTrailInfo.isTrial
-        ? getTrailById(runner.activeTrailInfo.trailId).name
-        : getVfxById(runner.activeVfxInfo.vfxId).name;
-      ui.fillRoundRect(12, topY + 42, 108, 22, 11, 'rgba(88, 28, 135, 0.82)');
-      ui.strokeRoundRect(12, topY + 42, 108, 22, 11, '#F472B6', 1);
-      ctx.fillStyle = '#FDE68A';
-      ctx.font = '700 10px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(`✨ ${label}`, 19, topY + 53);
+    // 3-Heart Pixel HP Pill (top-left cleanly below Home button)
+    if (
+      runner.state === GAME_STATES.PREVIEW ||
+      runner.state === GAME_STATES.TRANSITION_IN ||
+      runner.state === GAME_STATES.PLAYING
+    ) {
+      this.renderHeartMeter(ui, runner, 12, topY + 40);
     }
 
     // === 2. FULLSCREEN SWIPE FEEDBACK & COMPACT FLOATING CONTROLS ===
@@ -94,10 +105,181 @@ export class HudView {
     }
   }
 
+  // Punchy 16-bit arcade 3-2-1-GO! countdown floating cleanly above the 3D track preview (zero obstruction!)
+  renderArcadeCountdown(ui, text, beatT, palette, isGo, topY) {
+    const ctx = ui.ctx;
+    const cx = ui.width / 2;
+    const cy = topY + 86;
+
+    // Explosive slam-in scale with crisp bounce settle
+    let scale = 1;
+    if (beatT < 0.13) {
+      const u = beatT / 0.13;
+      scale = 2.35 - 1.43 * (1 - Math.pow(1 - u, 3)); // 2.35 -> 0.92
+    } else if (beatT < 0.25) {
+      const u = (beatT - 0.13) / 0.12;
+      scale = 0.92 + 0.14 * Math.sin(u * Math.PI); // bounce to 1.06 -> 1.0
+    } else if (isGo && beatT > 0.65) {
+      const u = (beatT - 0.65) / 0.35;
+      scale = 1 + u * 0.28;
+    }
+
+    const alpha = isGo
+      ? (beatT > 0.62 ? Math.max(0, 1 - (beatT - 0.62) / 0.38) : 1)
+      : (beatT > 0.84 ? Math.max(0, 1 - (beatT - 0.84) / 0.16) : 1);
+
+    // Subtle impact micro-shake during the first 120ms of each beat
+    let sx = 0;
+    let sy = 0;
+    if (beatT < 0.14) {
+      const amp = (1 - beatT / 0.14) * (isGo ? 6 : 4);
+      sx = Math.round(Math.sin(beatT * 240) * amp);
+      sy = Math.round(Math.cos(beatT * 290) * amp * 0.7);
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(Math.round(cx + sx), Math.round(cy + sy));
+
+    // Expanding crisp pixel shockwave diamond & 8 flying 16-bit sparks on impact
+    if (beatT < 0.48) {
+      const u = beatT / 0.48;
+      const ease = 1 - Math.pow(1 - u, 2.5);
+      const ringR = (isGo ? 26 : 18) + ease * (isGo ? 64 : 42);
+      const ringAlpha = (1 - u) * 0.85;
+      ctx.save();
+      ctx.globalAlpha = alpha * ringAlpha;
+      ctx.strokeStyle = palette.spark;
+      ctx.lineWidth = Math.max(2, 5 * (1 - u));
+      ctx.beginPath();
+      ctx.moveTo(0, -ringR * 0.58);
+      ctx.lineTo(ringR, 0);
+      ctx.lineTo(0, ringR * 0.58);
+      ctx.lineTo(-ringR, 0);
+      ctx.closePath();
+      ctx.stroke();
+
+      const sparkCount = isGo ? 10 : 8;
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = (i / sparkCount) * Math.PI * 2 + (isGo ? 0.15 : 0.39);
+        const dist = (isGo ? 22 : 16) + ease * (isGo ? 76 : 48);
+        const px = Math.round(Math.cos(ang) * dist);
+        const py = Math.round(Math.sin(ang) * dist * 0.62);
+        const sz = Math.max(4, Math.round((isGo ? 8 : 6) * (1 - u * 0.6)));
+        ctx.fillStyle = P.ink;
+        ctx.fillRect(px - sz / 2 - 1, py - sz / 2 - 1, sz + 2, sz + 2);
+        ctx.fillStyle = i % 2 === 0 ? palette.spark : palette.top;
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+      }
+      ctx.restore();
+    }
+
+    // Flanking retro pixel speed streaks on GO!
+    if (isGo) {
+      const streakOff = 68 + beatT * 34;
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.92;
+      for (const dir of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          const ly = (i - 1) * 12;
+          const lw = i === 1 ? 26 : 16;
+          const lx = dir > 0 ? streakOff : -streakOff - lw;
+          ctx.fillStyle = P.ink;
+          ctx.fillRect(Math.round(lx) - 1, ly - 3, lw + 2, 6);
+          ctx.fillStyle = i === 1 ? '#FEF08A' : '#86EFAC';
+          ctx.fillRect(Math.round(lx), ly - 2, lw, 4);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Chunky 16-bit 3D extruded arcade countdown typography (no blocking box behind it!)
+    ctx.scale(scale, scale);
+    const fontSize = isGo ? 58 : 56;
+    ctx.font = `italic 900 ${fontSize}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'miter';
+
+    // Hard 3D extruded dark-espresso shadow block
+    ctx.fillStyle = P.ink;
+    ctx.fillText(text, 4, 6);
+    ctx.fillText(text, 2, 4);
+
+    // Thick dark pixel outline
+    ctx.strokeStyle = P.ink;
+    ctx.lineWidth = 9;
+    ctx.strokeText(text, 0, 0);
+
+    // Vibrant vertical arcade gradient fill
+    const grad = ctx.createLinearGradient(0, -fontSize * 0.45, 0, fontSize * 0.45);
+    grad.addColorStop(0, palette.top);
+    grad.addColorStop(1, palette.bot);
+    ctx.fillStyle = grad;
+    ctx.fillText(text, 0, 0);
+
+    // Bright top rim gleam
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeText(text, -1, -1.5);
+
+    ctx.restore();
+  }
+
+  renderHeartMeter(ui, runner, x, y) {
+    const ctx = ui.ctx;
+    const maxHp = runner.maxHp || 3;
+    const hp = Math.max(0, runner.hp ?? maxHp);
+    const hurt = (runner.hpHurtFlash || 0) > 0;
+    const shakeX = hurt ? Math.round(Math.sin(this.animTime * 65) * 3) : 0;
+
+    const pillW = 86;
+    const pillH = 28;
+    ui.drawPixelPanel(x + shakeX, y, pillW, pillH, {
+      fill: hurt ? P.redDark : P.cream,
+      shadow: 2,
+      variant: hurt ? 'solid' : 'dialog',
+    });
+
+    const fullImg = assetLoader.getImage('px_heart_full');
+    const emptyImg = assetLoader.getImage('px_heart_empty');
+    const hs = 20;
+    const gap = 4;
+    const startX = Math.round(x + shakeX + (pillW - (maxHp * hs + (maxHp - 1) * gap)) / 2);
+    const startY = Math.round(y + (pillH - hs) / 2);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    for (let i = 0; i < maxHp; i++) {
+      const hx = startX + i * (hs + gap);
+      const img = i < hp ? fullImg : emptyImg;
+      if (img) {
+        ctx.drawImage(img, hx, startY, hs, hs);
+      } else {
+        ctx.fillStyle = i < hp ? P.red : P.inkMuted;
+        ctx.font = '15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(i < hp ? '♥' : '♡', hx + hs / 2, startY + hs / 2);
+      }
+    }
+    ctx.restore();
+  }
+
   renderActiveScreenEffects(ui, runner) {
     const ctx = ui.ctx;
     const w = ui.width;
     const h = ui.height;
+
+    // 0. Brief red damage border flash when losing a heart
+    if (runner.hpHurtFlash > 0) {
+      const a = Math.min(1, runner.hpHurtFlash / 0.55) * 0.58;
+      ctx.save();
+      ctx.strokeStyle = `rgba(220, 38, 38, ${a})`;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.restore();
+    }
 
     // 1. Poison Mushroom swirling toxic vignette (reverse controls!)
     if (runner.effects.poison) {
@@ -252,40 +434,52 @@ export class HudView {
       ctx.restore();
     }
 
-    // Mario-Kart-style rapid item roulette box when colliding with a "?" Mystery Box!
+    // Mario-Kart-style rapid item roulette modal (WORLD PAUSED while rolling & locking result!)
     if (runner.roulette) {
       const r = runner.roulette;
       const ev = MYSTERY_EVENTS[r.displayIdx % MYSTERY_EVENTS.length];
-      const boxS = 72;
-      const bx = (w - boxS) / 2;
-      const by = topY + 74;
-      const flash = Math.sin(r.elapsed * 32) > 0;
+      const h = ui.height;
+      const locked = Boolean(r.locked);
+      const flash = locked || Math.sin(r.elapsed * 32) > 0;
 
       ctx.save();
-      ui.fillRoundRect(bx - 4, by - 4, boxS + 8, boxS + 8, 20, flash ? 'rgba(250, 204, 21, 0.32)' : 'rgba(56, 189, 248, 0.28)');
-      ui.fillRoundRect(bx, by, boxS, boxS, 16, 'rgba(15, 23, 42, 0.94)');
-      ui.strokeRoundRect(bx, by, boxS, boxS, 16, flash ? '#FACC15' : '#38BDF8', 2.4);
+      // World-paused translucent freeze scrim
+      ctx.fillStyle = 'rgba(42, 26, 16, 0.42)';
+      ctx.fillRect(0, 0, w, h);
 
-      const evImg = ev.iconKey ? assetLoader.getImage(ev.iconKey) : null;
-      if (evImg) {
-        ctx.save();
-        ui.roundRectPath(bx + 10, by + 10, boxS - 20, boxS - 20, 10);
-        ctx.clip();
-        ctx.drawImage(evImg, bx + 10, by + 10, boxS - 20, boxS - 20);
-        ctx.restore();
-      } else {
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = '34px sans-serif';
-        ctx.fillText(ev.icon, w / 2, by + boxS / 2);
-      }
+      const cardW = 224;
+      const cardH = 166;
+      const cx = (w - cardW) / 2;
+      const cy = Math.max(topY + 86, h * 0.34);
 
-      ui.fillRoundRect(w / 2 - 48, by + boxS + 6, 96, 20, 10, 'rgba(15, 23, 42, 0.85)');
-      ctx.fillStyle = '#FEF08A';
-      ctx.font = '800 11px sans-serif';
+      ui.drawPixelPanel(cx, cy, cardW, cardH, {
+        fill: locked ? P.goldLight : P.cream,
+        accent: locked ? (ev.kind === 'penalty' ? P.red : P.green) : P.gold,
+        shadow: 6,
+        variant: locked ? 'gold' : 'ornate',
+      });
+
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('❓ 随机抽取中', w / 2, by + boxS + 16);
+      ctx.fillStyle = locked ? (ev.kind === 'penalty' ? P.redDark : P.greenDark) : P.woodLight;
+      ctx.font = '900 13.5px sans-serif';
+      ctx.fillText(locked ? `★ 命中：${ev.name} ★` : '❓ 命运事件抽取中 · 已暂停', w / 2, cy + 24);
+
+      const boxS = 78;
+      const bx = (w - boxS) / 2;
+      const by = cy + 44;
+      const evImg = ev.iconKey ? assetLoader.getImage(ev.iconKey) : null;
+      ui.drawPixelIconBox(bx, by, boxS, {
+        selected: flash,
+        img: evImg,
+        emoji: ev.icon,
+        bg: flash ? P.goldLight : P.creamAlt,
+        pad: 9,
+      });
+
+      ctx.fillStyle = P.ink;
+      ctx.font = '800 12px sans-serif';
+      ctx.fillText(locked ? ev.desc : ev.shortName, w / 2, cy + cardH - 22);
       ctx.restore();
       return;
     }
@@ -309,30 +503,24 @@ export class HudView {
       ctx.scale(scale, scale);
       ctx.translate(-w / 2, -(by + bh / 2));
 
-      ui.fillRoundRect(bx, by, bw, bh, 16, b.bg);
-      ui.strokeRoundRect(bx, by, bw, bh, 16, b.accent, 2);
+      ui.drawPixelPanel(bx, by, bw, bh, { fill: P.cream, accent: b.accent, shadow: 4 });
 
       const iconImg = b.iconKey ? assetLoader.getImage(b.iconKey) : null;
-      if (iconImg) {
-        ctx.save();
-        ui.roundRectPath(bx + 10, by + 9, 40, 40, 10);
-        ctx.clip();
-        ctx.drawImage(iconImg, bx + 10, by + 9, 40, 40);
-        ctx.restore();
-      } else {
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = '26px sans-serif';
-        ctx.fillText(b.icon, bx + 30, by + bh / 2);
-      }
+      ui.drawPixelIconBox(bx + 8, by + 7, 44, {
+        selected: true,
+        img: iconImg,
+        emoji: b.icon,
+        bg: P.creamAlt,
+        pad: 5,
+      });
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 15px sans-serif';
+      ctx.fillStyle = P.ink;
+      ctx.font = '900 14.5px sans-serif';
       ctx.fillText(b.title, bx + 60, by + 21);
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '600 11.5px sans-serif';
+      ctx.fillStyle = P.inkSoft;
+      ctx.font = '700 11.5px sans-serif';
       ctx.fillText(b.subtitle, bx + 60, by + 41);
       ctx.restore();
     }
@@ -355,13 +543,12 @@ export class HudView {
       x: startX,
       y: itemY,
       w: colW,
-      h: 46,
-      r: 13,
+      h: 44,
       label: `👻 虚影(${items.ghostGuide || 0})`,
-      sublabel: runner.equippedGhostGuide ? '已装备' : '战前可选',
-      bg: runner.equippedGhostGuide ? 'rgba(91, 33, 182, 0.92)' : 'rgba(15, 23, 42, 0.78)',
-      border: runner.equippedGhostGuide ? '#C4B5FD' : 'rgba(148,163,184,0.38)',
-      fontSize: 11.5,
+      sublabel: runner.equippedGhostGuide ? '已装备' : '',
+      bg: runner.equippedGhostGuide ? P.blue : P.cream,
+      textColor: runner.equippedGhostGuide ? '#FFFFFF' : P.ink,
+      fontSize: 12,
       disabled: !runner.equippedGhostGuide && (items.ghostGuide || 0) <= 0,
       onClick: () => actions.onToggleItem('ghostGuide'),
     });
@@ -371,13 +558,12 @@ export class HudView {
       x: startX + colW + gap,
       y: itemY,
       w: colW,
-      h: 46,
-      r: 13,
+      h: 44,
       label: `🛞 宽轮(${items.wideWheel || 0})`,
-      sublabel: runner.equippedWideWheel ? '已装备' : '战前可选',
-      bg: runner.equippedWideWheel ? 'rgba(6, 95, 70, 0.92)' : 'rgba(15, 23, 42, 0.78)',
-      border: runner.equippedWideWheel ? '#6EE7B7' : 'rgba(148,163,184,0.38)',
-      fontSize: 11.5,
+      sublabel: runner.equippedWideWheel ? '已装备' : '',
+      bg: runner.equippedWideWheel ? P.green : P.cream,
+      textColor: runner.equippedWideWheel ? '#FFFFFF' : P.ink,
+      fontSize: 12,
       disabled: !runner.equippedWideWheel && (items.wideWheel || 0) <= 0,
       onClick: () => actions.onToggleItem('wideWheel'),
     });
@@ -387,13 +573,12 @@ export class HudView {
       x: startX + (colW + gap) * 2,
       y: itemY,
       w: colW,
-      h: 46,
-      r: 13,
+      h: 44,
       label: `🛡️ 护盾(${items.shield || 0})`,
-      sublabel: runner.equippedShield ? '防惩罚×1' : '挡1次坑',
-      bg: runner.equippedShield ? 'rgba(161, 98, 7, 0.92)' : 'rgba(15, 23, 42, 0.78)',
-      border: runner.equippedShield ? '#FEF08A' : 'rgba(250, 204, 21, 0.42)',
-      fontSize: 11.5,
+      sublabel: runner.equippedShield ? '已装备' : '',
+      bg: runner.equippedShield ? P.orange : P.cream,
+      textColor: runner.equippedShield ? '#FFFFFF' : P.ink,
+      fontSize: 12,
       disabled: !runner.equippedShield && (items.shield || 0) <= 0,
       onClick: () => actions.onToggleItem('shield'),
     });
@@ -404,13 +589,12 @@ export class HudView {
       y: launchY,
       w: totalW,
       h: 52,
-      r: 18,
-      label: '🚀 记好了，马上发车！',
+      label: '立即发车',
       bg: '#F97316',
-      bgEnd: '#EA580C',
+      bgEnd: '#C2410C',
       border: '#FED7AA',
-      glow: 'rgba(249,115,22,0.55)',
-      fontSize: 17,
+      glow: true,
+      fontSize: 17.5,
       onClick: () => actions.onLaunchNow(),
     });
   }
@@ -419,20 +603,6 @@ export class HudView {
     const ctx = ui.ctx;
     const w = ui.width;
     const h = ui.height;
-
-    // Gentle fading hint during first 3.2s of driving
-    if (runner.state === GAME_STATES.PLAYING && runner.stateTime < 3.2) {
-      const alpha = runner.stateTime > 2.4 ? (3.2 - runner.stateTime) / 0.8 : 0.88;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, alpha);
-      ui.fillRoundRect(w / 2 - 124, h - safeBot - 134, 248, 28, 14, 'rgba(15, 23, 42, 0.65)');
-      ctx.fillStyle = '#F8FAFC';
-      ctx.font = '600 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('◀ 任意处左右滑转向 · 撞❓箱赌运气 ▶', w / 2, h - safeBot - 120);
-      ctx.restore();
-    }
 
     // Translucent live finger feedback ring (purple when Poison reversed, cyan-ice when Ice Drift!)
     if (runner.state === GAME_STATES.PLAYING && runner.controller.isDragging && runner.controller.touchPos) {
@@ -477,10 +647,9 @@ export class HudView {
       y: itemRowY,
       w: pillW,
       h: 34,
-      r: 17,
       label: runner.radarPulseTimer > 0 ? `⚡ 显形 ${runner.radarPulseTimer.toFixed(1)}s` : `⚡ 透视(${radars})`,
-      bg: runner.radarPulseTimer > 0 ? 'rgba(8, 145, 178, 0.9)' : 'rgba(14, 116, 144, 0.80)',
-      border: 'rgba(34, 211, 238, 0.8)',
+      bg: runner.radarPulseTimer > 0 ? P.sky : P.cream,
+      textColor: runner.radarPulseTimer > 0 ? '#FFFFFF' : P.ink,
       fontSize: 11,
       disabled: runner.radarPulseTimer > 0 || radars <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onRadarPulse(),
@@ -492,16 +661,15 @@ export class HudView {
       y: itemRowY,
       w: pillW,
       h: 34,
-      r: 17,
       label: runner.shieldActive ? '🛡️ 护盾生效中' : `🛡️ 护盾(${shields})`,
-      bg: runner.shieldActive ? 'rgba(6, 95, 70, 0.90)' : 'rgba(133, 77, 14, 0.82)',
-      border: runner.shieldActive ? '#6EE7B7' : 'rgba(250, 204, 21, 0.82)',
+      bg: runner.shieldActive ? P.green : P.goldBright,
+      textColor: runner.shieldActive ? '#FFFFFF' : P.ink,
       fontSize: 11,
       disabled: runner.shieldActive || shields <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onActivateShield(),
     });
 
-    // Bottom 4-pill floating action bar
+    // Bottom 4-pill floating retro action bar
     const bw = (w - pad * 2 - gap * 3) / 4;
     const freePeekLeft = Math.max(0, (runner.level.difficulty.peekLimit || 0) - runner.peeksUsed);
     const drones = storage.state.items.drone || 0;
@@ -512,10 +680,8 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      r: 18,
       label: `📡 无人机(${drones})`,
-      bg: 'rgba(3, 105, 161, 0.82)',
-      border: 'rgba(125, 211, 252, 0.7)',
+      bg: P.sky,
       fontSize: 10.5,
       disabled: drones <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onDronePeek(),
@@ -527,10 +693,9 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      r: 18,
       label: `👁 偷看(${freePeekLeft})`,
-      bg: 'rgba(15, 23, 42, 0.76)',
-      border: 'rgba(148,163,184,0.45)',
+      bg: P.cream,
+      textColor: P.ink,
       fontSize: 10.5,
       disabled: freePeekLeft <= 0 || runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onFreePeek(),
@@ -542,10 +707,8 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      r: 18,
       label: '🏁 结束打分',
-      bg: 'rgba(4, 120, 87, 0.85)',
-      border: 'rgba(110, 231, 183, 0.75)',
+      bg: P.green,
       fontSize: 10.5,
       disabled: runner.state !== GAME_STATES.PLAYING,
       onClick: () => actions.onFinishNow(),
@@ -557,10 +720,9 @@ export class HudView {
       y: barY,
       w: bw,
       h: 36,
-      r: 18,
       label: '↻ 重开',
-      bg: 'rgba(30, 41, 59, 0.78)',
-      border: 'rgba(148,163,184,0.4)',
+      bg: P.creamAlt,
+      textColor: P.ink,
       fontSize: 10.5,
       onClick: () => actions.onRestart(),
     });

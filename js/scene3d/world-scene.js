@@ -78,11 +78,11 @@ export class WorldScene {
     this.scene = new THREE.Scene();
     this.skyColor = new THREE.Color('#F5DEB3');
     this.scene.background = this.skyColor;
-    this.fog = new THREE.Fog('#F5DEB3', 420, 640);
+    this.fog = new THREE.Fog('#F5DEB3', 680, 980);
     this.scene.fog = this.fog;
 
     this.topViewportHeight = screenHeight;
-    this.camera = new THREE.PerspectiveCamera(52, screenWidth / screenHeight, 0.2, 680);
+    this.camera = new THREE.PerspectiveCamera(52, screenWidth / screenHeight, 0.2, 1100);
 
     // Lighting
     const hemi = new THREE.HemisphereLight('#FFFBEB', '#D97706', 0.95);
@@ -157,56 +157,40 @@ export class WorldScene {
     this.vehicleMesh = null;
     this.currentVehicleId = null;
 
-    // 2. Live 3D Showcase Scene (for Home backdrop / SSR Lucky Draw turntable / Shop preview)
+    // 2. Live 3D Showcase Scene (Classic Sunlit Retro Desert Garage Turntable!)
     this.showcaseScene = new THREE.Scene();
-    this.showcaseScene.background = new THREE.Color('#0B0B1E');
+    this.showcaseScene.background = new THREE.Color('#7CC6FE');
     this.showcaseCamera = new THREE.PerspectiveCamera(44, screenWidth / screenHeight, 0.1, 80);
     this.showcaseCamera.position.set(0, 3.6, 5.6);
     this.showcaseCamera.lookAt(0, 0.7, 0);
 
-    const scHemi = new THREE.HemisphereLight('#E0E7FF', '#4C1D95', 1.1);
-    const scKey = new THREE.DirectionalLight('#FFD700', 1.25);
-    scKey.position.set(4, 7, 5);
-    const scRim = new THREE.PointLight('#22D3EE', 2.2, 16);
-    scRim.position.set(-4, 3, -3);
+    const scHemi = new THREE.HemisphereLight('#FFFBEB', '#D97706', 1.15);
+    const scKey = new THREE.DirectionalLight('#FFF3D0', 1.15);
+    scKey.position.set(5, 9, 6);
+    const scRim = new THREE.DirectionalLight('#FEF08A', 0.45);
+    scRim.position.set(-5, 4, -4);
     this.showcaseScene.add(scHemi, scKey, scRim);
 
     this.showcasePedestal = new THREE.Group();
     const disc = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.1, 2.35, 0.25, 32),
-      new THREE.MeshLambertMaterial({ color: '#1E1B4B', emissive: '#312E81', emissiveIntensity: 0.45 })
+      new THREE.CylinderGeometry(2.15, 2.4, 0.3, 16),
+      new THREE.MeshLambertMaterial({ color: '#E8C589' })
     );
-    disc.position.y = -0.14;
-    const neonEdge = new THREE.Mesh(
-      new THREE.TorusGeometry(2.18, 0.06, 8, 40),
+    disc.position.y = -0.16;
+    const baseRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.26, 2.46, 0.14, 16),
+      new THREE.MeshLambertMaterial({ color: '#B45309' })
+    );
+    baseRim.position.y = -0.26;
+    const goldEdge = new THREE.Mesh(
+      new THREE.TorusGeometry(2.18, 0.075, 6, 24),
       new THREE.MeshBasicMaterial({ color: '#FACC15' })
     );
-    neonEdge.rotation.x = Math.PI / 2;
-    this.showcasePedestal.add(disc, neonEdge);
+    goldEdge.rotation.x = Math.PI / 2;
+    this.showcasePedestal.add(disc, baseRim, goldEdge);
 
-    // Holographic turntable ring decal floating above showcase pedestal
-    const holoGeo = new THREE.PlaneGeometry(5.6, 5.6);
-    holoGeo.rotateX(-Math.PI / 2);
-    const holoMat = new THREE.MeshBasicMaterial({
-      color: '#FFFFFF',
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.showcaseHoloRing = new THREE.Mesh(holoGeo, holoMat);
-    this.showcaseHoloRing.position.y = 0.03;
-    const holoTex = assetLoader.getTexture('world_showcase_holo', {
-      onReady: (tex) => {
-        holoMat.map = tex;
-        holoMat.needsUpdate = true;
-        if (this.showcaseHoloRing) this.showcaseHoloRing.visible = true;
-      },
-    });
-    holoMat.map = holoTex || null;
-    this.showcaseHoloRing.visible = Boolean(holoTex);
-    this.showcaseScene.add(this.showcaseHoloRing);
+    // Subtle sunlit golden ring accent on turntable (no dark neon glow)
+    this.showcaseHoloRing = null;
     this.showcaseScene.add(this.showcasePedestal);
 
     this.showcaseTarget = null;
@@ -339,6 +323,47 @@ export class WorldScene {
       opacity: 0.96,
     });
     this.levelGroup.add(this.targetRibbon.mesh);
+
+    // Level 1 first-30% illuminated onboarding guide track (visible while driving first 30%!)
+    if (level.levelId === 1 && level.points && level.points.length >= 4) {
+      let totalLen = 0;
+      const cum = [0];
+      for (let i = 1; i < level.points.length; i++) {
+        totalLen += Math.hypot(
+          level.points[i].x - level.points[i - 1].x,
+          level.points[i].z - level.points[i - 1].z
+        );
+        cum.push(totalLen);
+      }
+      const cutoff = totalLen * 0.30;
+      const introPts = [level.points[0]];
+      for (let i = 1; i < level.points.length; i++) {
+        if (cum[i] <= cutoff) {
+          introPts.push(level.points[i]);
+        } else {
+          const prevL = cum[i - 1];
+          const seg = Math.max(1e-4, cum[i] - prevL);
+          const f = Math.max(0, Math.min(1, (cutoff - prevL) / seg));
+          introPts.push({
+            x: level.points[i - 1].x + (level.points[i].x - level.points[i - 1].x) * f,
+            z: level.points[i - 1].z + (level.points[i].z - level.points[i - 1].z) * f,
+          });
+          break;
+        }
+      }
+      this.introGuideRibbon = new HorizonGuideTrack(introPts, {
+        stride: 1.5,
+        width: 1.72,
+        blockLength: 1.04,
+        y: 0.115,
+        opacity: 0.94,
+        fixedColor: '#38BDF8',
+      });
+      this.introGuideRibbon.setVisibleOpacity(0);
+      this.levelGroup.add(this.introGuideRibbon.mesh);
+    } else {
+      this.introGuideRibbon = null;
+    }
 
     // Optional friend ghost trajectory (spaced translucent magenta chevrons)
     if (ghostPoints && ghostPoints.length >= 2) {
@@ -490,7 +515,7 @@ export class WorldScene {
     // Generous outer framing margin + guaranteed >= 1.38x wider than initial preview
     const hNeedX = (halfW * 1.48) / Math.max(0.22, hTan);
     const hNeedZ = (halfH * 1.95) / Math.max(0.35, vTan);
-    const height = Math.min(360, Math.max(previewPose.pos.y * 1.38, hNeedX, hNeedZ));
+    const height = Math.min(640, Math.max(previewPose.pos.y * 1.38, hNeedX, hNeedZ));
 
     return {
       pos: new THREE.Vector3(cx, height, cz + height * 0.04),
@@ -559,18 +584,23 @@ export class WorldScene {
   }
 
   setFogOpen() {
-    this.fog.near = 420;
-    this.fog.far = 640;
+    this.fog.near = 680;
+    this.fog.far = 980;
   }
 
   setFogLerp(targetNear, targetFar, t) {
-    this.fog.near = THREE.MathUtils.lerp(420, targetNear, t);
-    this.fog.far = THREE.MathUtils.lerp(640, targetFar, t);
+    this.fog.near = THREE.MathUtils.lerp(680, targetNear, t);
+    this.fog.far = THREE.MathUtils.lerp(980, targetFar, t);
   }
 
   setTargetVisibleOpacity(opacity) {
     if (!this.targetRibbon) return;
     this.targetRibbon.setVisibleOpacity(opacity);
+  }
+
+  setIntroGuideOpacity(opacity) {
+    if (!this.introGuideRibbon) return;
+    this.introGuideRibbon.setVisibleOpacity(opacity);
   }
 
   updateWorld(dt, nowSec, {
@@ -583,7 +613,10 @@ export class WorldScene {
     shieldActive = false,
     spinAngleOffset = 0,
     iceDriftActive = false,
+    blinkHurt = false,
+    paused = false,
   }) {
+    if (paused) return;
     for (const fn of this.landmarkUpdaters) fn(dt);
     this.mysteryBoxes.update(dt, nowSec);
     if (this.startRing) {
@@ -599,7 +632,11 @@ export class WorldScene {
     if (this.targetRibbon) {
       this.targetRibbon.update(nowSec);
     }
+    if (this.introGuideRibbon) {
+      this.introGuideRibbon.update(nowSec);
+    }
     if (this.vehicleMesh && carPos) {
+      this.vehicleMesh.visible = !blinkHurt || Math.floor(nowSec * 18) % 2 === 0;
       this.vehicleMesh.position.x = carPos.x;
       this.vehicleMesh.position.z = carPos.z;
       // Add dramatic banana-spin visual yaw or subtle ice slip fishtail
@@ -626,9 +663,9 @@ export class WorldScene {
   }
 
   updateHomeBackdrop(dt) {
-    this.homeOrbitAngle += dt * 0.28;
-    const r = 24;
-    this.camera.position.set(Math.cos(this.homeOrbitAngle) * r, 15, Math.sin(this.homeOrbitAngle) * r);
+    this.homeOrbitAngle += dt * 0.24;
+    const r = 42;
+    this.camera.position.set(Math.cos(this.homeOrbitAngle) * r, 24, Math.sin(this.homeOrbitAngle) * r);
     this.camera.lookAt(0, 0.5, 0);
     this.setFogOpen();
     if (this.targetRibbon) {
@@ -727,14 +764,14 @@ export class WorldScene {
     this.ground.rotation.z = 0;
     this.ground.position.set(0, 0, 0);
 
-    // Add a few tasteful desert cacti well outside the figure-8 loop for spatial depth
+    // Add tasteful pixel-stacked desert landmarks well outside the figure-8 loop for spatial depth
     const decorSpots = [
       { type: 'cactus', x: -25, z: -14, scale: 1.15, rotation: 0.4 },
-      { type: 'cactus', x: 25, z: -13, scale: 1.05, rotation: 1.8 },
-      { type: 'cactus', x: -24, z: 15, scale: 1.0, rotation: 2.5 },
-      { type: 'cactus', x: 24, z: 14, scale: 1.2, rotation: 0.9 },
-      { type: 'rock', x: 0, z: -20, scale: 1.1, rotation: 0.6 },
-      { type: 'rock', x: 0, z: 20, scale: 1.0, rotation: 2.1 },
+      { type: 'palm', x: 25, z: -13, scale: 1.05, rotation: 1.8 },
+      { type: 'windmill', x: -24, z: 15, scale: 1.0, rotation: 0.5 },
+      { type: 'tent', x: 24, z: 14, scale: 1.05, rotation: -0.7 },
+      { type: 'boulder', x: 0, z: -20, scale: 1.1, rotation: 0.6 },
+      { type: 'signpost', x: 0, z: 20, scale: 1.0, rotation: 2.1 },
     ];
     for (const lm of decorSpots) {
       const built = createLandmark(lm);
@@ -779,6 +816,8 @@ export class WorldScene {
     const angularRate = cameraMode === 'result' ? 0.26 : 0.52;
     this.trailPreviewPhase += dt * angularRate;
     this.trailPreviewTime += dt;
+
+    for (const fn of this.landmarkUpdaters) fn(dt);
 
     const pose = this.evalTrailPreviewPose(this.trailPreviewPhase, angularRate);
     if (this.vehicleMesh) {
@@ -854,7 +893,7 @@ export class WorldScene {
 
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, w, h);
-    this.renderer.setClearColor(mode === 'SHOWCASE' ? '#0B0B1E' : '#111827', 1);
+    this.renderer.setClearColor(mode === 'SHOWCASE' ? '#7CC6FE' : '#EAD098', 1);
     this.renderer.clear(true, true, true);
 
     if (mode === 'GAME') {

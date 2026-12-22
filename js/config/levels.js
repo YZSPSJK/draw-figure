@@ -322,14 +322,16 @@ function centerAndOrientSixOClock(points, closed, entryBiasDeg) {
   return reordered;
 }
 
+const MAP_SCALE = 2.0;
 const LANDMARK_TYPES = ['cactus', 'windmill', 'signpost', 'tent', 'boulder', 'palm'];
 
 function buildLandmarks(density, seed, points) {
-  const countMap = { none: 0, sparse: 3, medium: 6, dense: 10 };
-  const count = countMap[density] ?? 6;
+  // Larger 2x maps get richer spatial anchors & collidable landmarks while keeping the curve corridor clean
+  const countMap = { none: 0, sparse: 5, medium: 10, dense: 16 };
+  const count = countMap[density] ?? 10;
   if (count === 0) return [];
 
-  let maxR = 12;
+  let maxR = 24;
   for (const p of points) {
     const r = Math.hypot(p.x, p.z);
     if (r > maxR) maxR = r;
@@ -338,20 +340,28 @@ function buildLandmarks(density, seed, points) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + seed * 0.618;
-    const ring = i % 3 === 0 ? maxR * 0.42 : maxR + 4.5 + ((seed * 13 + i * 7) % 5);
-    const x = Math.cos(angle) * ring;
-    const z = Math.sin(angle) * ring;
+    const ring = i % 3 === 0
+      ? maxR * (0.36 + ((seed + i) % 3) * 0.1)
+      : maxR + 6.0 + ((seed * 13 + i * 7) % 8);
+    let x = Math.cos(angle) * ring;
+    let z = Math.sin(angle) * ring;
 
-    // Keep clear of direct curve overlap
-    let minD = Infinity;
-    for (let j = 0; j < points.length; j += 3) {
-      const d = Math.hypot(points[j].x - x, points[j].z - z);
-      if (d < minD) minD = d;
+    // Iteratively push outward until landmark is guaranteed >= 6.0m clear of EVERY point on the optimal path
+    for (let attempt = 0; attempt < 10; attempt++) {
+      let minD = Infinity;
+      for (let j = 0; j < points.length; j++) {
+        const d = Math.hypot(points[j].x - x, points[j].z - z);
+        if (d < minD) minD = d;
+      }
+      if (minD >= 6.0) break;
+      const curR = Math.hypot(x, z) || 1;
+      const nextR = curR + 5.5;
+      x = (x / curR) * nextR;
+      z = (z / curR) * nextR;
     }
-    const pushScale = minD < 3.6 ? (ring + 4.2) / Math.max(ring, 0.1) : 1;
     out.push({
-      x: x * pushScale,
-      z: z * pushScale,
+      x,
+      z,
       type: LANDMARK_TYPES[(seed + i) % LANDMARK_TYPES.length],
       rotation: ((seed * 37 + i * 53) % 360) * DEG2RAD,
     });
@@ -390,11 +400,20 @@ const RAW_LEVELS = [
 ];
 
 export const LEVELS = RAW_LEVELS.map((raw) => {
-  const points = centerAndOrientSixOClock(raw.gen(), raw.closed, raw.diff.entryBias);
+  const scaledRaw = raw.gen().map((p) => ({ x: p.x * MAP_SCALE, z: p.z * MAP_SCALE }));
+  const points = centerAndOrientSixOClock(scaledRaw, raw.closed, raw.diff.entryBias);
   const start = points[0];
   const next = points[1] || { x: start.x, z: start.z - 1 };
   const startHeading = Math.atan2(next.x - start.x, next.z - start.z);
   const landmarksPool = buildLandmarks(raw.diff.landmarks, raw.id, points);
+  const scaledDiff = {
+    ...raw.diff,
+    previewTime: 3.0,
+    fogRange: [
+      Math.round(raw.diff.fogRange[0] * 1.35),
+      Math.round(raw.diff.fogRange[1] * 1.35),
+    ],
+  };
   return {
     levelId: raw.id,
     chapter: raw.chapter,
@@ -404,7 +423,7 @@ export const LEVELS = RAW_LEVELS.map((raw) => {
     startPoint: start,
     endPoint: points[points.length - 1],
     startHeading,
-    difficulty: raw.diff,
+    difficulty: scaledDiff,
     landmarksPool,
   };
 });

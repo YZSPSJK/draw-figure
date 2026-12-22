@@ -2,6 +2,7 @@ import { LEVELS } from '../config/levels';
 import { RELEASE_CONFIG } from '../config/release-config';
 import { assetLoader } from '../core/asset-loader';
 import { storage } from '../core/storage';
+import { PIXEL_PALETTE as P } from './ui-renderer';
 
 export class HomeView {
   constructor() {
@@ -15,29 +16,17 @@ export class HomeView {
     const w = ui.width;
     const h = ui.height;
 
-    // Soft top & bottom scrim over live 3D desert backdrop
-    const topGrad = ctx.createLinearGradient(0, 0, 0, h * 0.42);
-    topGrad.addColorStop(0, 'rgba(15, 23, 42, 0.72)');
-    topGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, w, h * 0.42);
-
-    const botGrad = ctx.createLinearGradient(0, h * 0.52, 0, h);
-    botGrad.addColorStop(0, 'rgba(15, 23, 42, 0)');
-    botGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0.78)');
-    botGrad.addColorStop(1, 'rgba(10, 14, 28, 0.94)');
+    // Gentle sunlit bottom warm scrim only so the 3D pixel-stacked desert stays bright & airy
+    const botGrad = ctx.createLinearGradient(0, h * 0.56, 0, h);
+    botGrad.addColorStop(0, 'rgba(42, 26, 16, 0)');
+    botGrad.addColorStop(0.62, 'rgba(42, 26, 16, 0.28)');
+    botGrad.addColorStop(1, 'rgba(42, 26, 16, 0.58)');
     ctx.fillStyle = botGrad;
-    ctx.fillRect(0, h * 0.52, w, h * 0.48);
+    ctx.fillRect(0, h * 0.56, w, h * 0.44);
 
-    // Top Status Bar (respect WeChat capsule & notch safeTop)
+    // Top Status Bar (classic pixel parchment pills with crisp pixel gold coin)
     const topY = ui.safeTop || 44;
-    ui.fillRoundRect(16, topY, 114, 34, 17, 'rgba(15, 23, 42, 0.78)');
-    ui.strokeRoundRect(16, topY, 114, 34, 17, 'rgba(250, 204, 21, 0.55)', 1.2);
-    ctx.fillStyle = '#FACC15';
-    ctx.font = '700 15px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`🪙 ${storage.state.coins}`, 28, topY + 17);
+    ui.drawCoinPill(16, topY, 114, 34, storage.state.coins);
 
     // Settings button
     ui.drawButton({
@@ -46,10 +35,9 @@ export class HomeView {
       y: topY,
       w: 40,
       h: 34,
-      r: 17,
       label: '⚙️',
-      bg: 'rgba(15, 23, 42, 0.78)',
-      border: 'rgba(148, 163, 184, 0.4)',
+      bg: P.cream,
+      textColor: P.ink,
       fontSize: 15,
       onClick: () => actions.onOpenSettings(),
     });
@@ -61,16 +49,15 @@ export class HomeView {
       y: topY,
       w: 44,
       h: 34,
-      r: 10,
       label: RELEASE_CONFIG.ageRating,
-      bg: '#16A34A',
+      bg: P.green,
       border: '#86EFAC',
       fontSize: 14,
       onClick: () => actions.onOpenAgeAdvisory(),
     });
 
-    // Title Banner (AI stylized art Logo with crisp stroked text fallback)
-    const titleY = Math.max(topY + 72, h * 0.17);
+    // Title Banner (AI art logo + crisp pixel subtitle ribbon)
+    const titleY = Math.max(topY + 74, h * 0.17);
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -82,83 +69,46 @@ export class HomeView {
       const drawH = Math.min(118, drawW * ratio);
       const finalW = drawH / ratio;
       ctx.drawImage(logoImg, (w - finalW) / 2, titleY - drawH / 2 - 4, finalW, drawH);
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
-      ctx.font = '700 13px sans-serif';
-      ctx.fillText('高空记图 · 盲开绘线 · 航拍验收', w / 2, titleY + drawH / 2 + 8);
     } else {
-      const titleGrad = ctx.createLinearGradient(w * 0.2, titleY - 20, w * 0.8, titleY + 20);
-      titleGrad.addColorStop(0, '#FEF08A');
-      titleGrad.addColorStop(0.5, '#FB923C');
-      titleGrad.addColorStop(1, '#F472B6');
       ctx.font = '900 38px sans-serif';
-      ctx.lineJoin = 'round';
+      ctx.lineJoin = 'miter';
       ctx.lineWidth = 7;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
-      ctx.strokeText('寻迹漂移 3D', w / 2, titleY + 2);
-      ctx.fillStyle = titleGrad;
-      ctx.fillText('寻迹漂移 3D', w / 2, titleY);
-
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
-      ctx.font = '600 13px sans-serif';
-      ctx.fillText('高空记图 · 盲开绘线 · 航拍验收', w / 2, titleY + 34);
+      ctx.fillStyle = P.ink;
+      ctx.fillText('跑了个圈', w / 2 + 3, titleY + 4);
+      ctx.strokeStyle = P.ink;
+      ctx.strokeText('跑了个圈', w / 2, titleY);
+      ctx.fillStyle = P.goldBright;
+      ctx.fillText('跑了个圈', w / 2, titleY);
     }
     ctx.restore();
 
-    // === PROMINENT HOMEPAGE 3x3 SLOT MACHINE ENTRY (Neon Pulsing Card) ===
+    // === PROMINENT HOMEPAGE 3x3 RETRO ARCADE SLOT ENTRY ===
     const safeBot = ui.safeBottom || 16;
     const freeLeft = storage.getFreeDrawsRemaining();
-    const cardW = Math.min(316, w - 40);
+    const cardW = Math.min(318, w - 38);
     const cardH = 74;
     const cardX = (w - cardW) / 2;
     const cardY = h - safeBot - 284;
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.5);
 
     ctx.save();
-    // Cheap multi-ring neon aura (replaces heavy 30px CPU shadowBlur)
-    const auraPad = 5 + pulse * 3;
-    ui.fillRoundRect(
-      cardX - auraPad,
-      cardY - auraPad,
-      cardW + auraPad * 2,
-      cardH + auraPad * 2,
-      18 + auraPad,
-      `rgba(236, 72, 153, ${0.14 + pulse * 0.12})`
-    );
-    ui.fillRoundRect(
-      cardX - 3,
-      cardY - 3,
-      cardW + 6,
-      cardH + 6,
-      21,
-      `rgba(236, 72, 153, ${0.22 + pulse * 0.16})`
-    );
-    const lotGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
-    lotGrad.addColorStop(0, '#581C87');
-    lotGrad.addColorStop(0.5, '#BE185D');
-    lotGrad.addColorStop(1, '#0E7490');
-    ui.fillRoundRect(cardX, cardY, cardW, cardH, 18, lotGrad);
+    // Classic Crimson & Gold 16-bit Arcade Cabinet Entry Card
+    ui.drawPixelPanel(cardX, cardY, cardW, cardH, {
+      fill: P.redDark,
+      border: P.ink,
+      accent: pulse > 0.5 ? P.goldBright : P.gold,
+      shadow: 4,
+    });
+    // Upper brighter red band for crisp retro bevel
+    ctx.fillStyle = '#B91C1C';
+    ctx.fillRect(cardX + 5, cardY + 5, cardW - 10, 30);
 
-    // Animated specular sweep across the lottery card
-    ctx.save();
-    ui.roundRectPath(cardX, cardY, cardW, cardH, 18);
-    ctx.clip();
-    const sweepX = cardX - 60 + ((this.time * 145) % (cardW + 140));
-    const sweepGrad = ctx.createLinearGradient(sweepX, cardY, sweepX + 55, cardY + cardH);
-    sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    sweepGrad.addColorStop(0.5, 'rgba(255,255,255,0.28)');
-    sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = sweepGrad;
-    ctx.fillRect(sweepX, cardY, 55, cardH);
-    ctx.restore();
-
-    ui.strokeRoundRect(cardX, cardY, cardW, cardH, 18, pulse > 0.5 ? '#FACC15' : '#38BDF8', 2.2);
-
-    // Mini animated 3x3 slot reels + tiny pull lever badge on left
-    const iconX = cardX + 16;
+    // Mini animated 3x3 pixel slot reels + lever on left
+    const iconX = cardX + 14;
     const iconY = cardY + 15;
-    ui.fillRoundRect(iconX, iconY, 42, 44, 8, '#0F172A');
-    ui.strokeRoundRect(iconX, iconY, 42, 44, 8, '#FACC15', 1.6);
-    const miniColors = ['#FACC15', '#38BDF8', '#F472B6', '#4ADE80'];
+    ui.fillRoundRect(iconX, iconY, 42, 44, 4, P.cream);
+    ui.strokeRoundRect(iconX, iconY, 42, 44, 4, P.ink, 2);
+    const miniColors = [P.gold, P.orange, P.green, P.sky];
     const tick = Math.floor(this.time * 5);
     for (let r = 0; r < 3; r++) {
       for (let c = 0; c < 3; c++) {
@@ -166,44 +116,51 @@ export class HomeView {
         ctx.fillRect(iconX + 5 + c * 11, iconY + 6 + r * 11, 8, 8);
       }
     }
-    // Mini pull lever beside the 3x3 icon
-    ctx.strokeStyle = '#F8FAFC';
-    ctx.lineWidth = 2.4;
+    // Mini pixel pull lever
+    ctx.strokeStyle = P.cream;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(iconX + 43, iconY + 24);
     ctx.lineTo(iconX + 48, iconY + 11 + pulse * 6);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(iconX + 48, iconY + 10 + pulse * 6, 4, 0, Math.PI * 2);
-    ctx.fillStyle = '#F43F5E';
-    ctx.fill();
+    ctx.fillStyle = P.goldBright;
+    ctx.fillRect(iconX + 44, Math.round(iconY + 7 + pulse * 6), 8, 8);
+    ctx.strokeStyle = P.ink;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(iconX + 44, Math.round(iconY + 7 + pulse * 6), 8, 8);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 18px sans-serif';
-    ctx.fillText('霓虹幸运拉杆机', cardX + 74, cardY + 26);
-    ctx.fillStyle = '#FDE68A';
-    ctx.font = '600 11.5px sans-serif';
-    ctx.fillText('一拉 3×3 滚动 · 赢外星UFO与彩虹特效', cardX + 74, cardY + 50);
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 17.5px sans-serif';
+    ctx.fillText('复古幸运拉杆机', cardX + 73, cardY + 27);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillText('复古幸运拉杆机', cardX + 72, cardY + 25.5);
+
+    ctx.fillStyle = P.cream;
+    ctx.font = '700 11.5px sans-serif';
+    ctx.fillText('赢限定载具 · 车辙 · 拖尾', cardX + 72, cardY + 50);
 
     // Free badge or GO pill
     if (freeLeft > 0) {
-      const bx = cardX + cardW - 72;
-      const by = cardY + 21;
-      ui.fillRoundRect(bx, by, 60, 30, 15, '#FACC15');
-      ctx.fillStyle = '#1E1B4B';
-      ctx.textAlign = 'center';
-      ctx.font = '800 12.5px sans-serif';
-      ctx.fillText('免费拉!', bx + 30, by + 15);
-    } else {
-      const bx = cardX + cardW - 58;
+      const bx = cardX + cardW - 68;
       const by = cardY + 22;
-      ui.fillRoundRect(bx, by, 46, 28, 14, 'rgba(15, 23, 42, 0.65)');
-      ctx.fillStyle = '#38BDF8';
+      ui.fillRoundRect(bx, by + 2, 56, 28, 4, P.ink);
+      ui.fillRoundRect(bx, by, 56, 28, 4, P.goldBright);
+      ui.strokeRoundRect(bx, by, 56, 28, 4, P.ink, 2);
+      ctx.fillStyle = P.ink;
       ctx.textAlign = 'center';
-      ctx.font = '700 12.5px sans-serif';
-      ctx.fillText('进入', bx + 23, by + 14);
+      ctx.font = '900 12px sans-serif';
+      ctx.fillText('免费拉!', bx + 28, by + 14);
+    } else {
+      const bx = cardX + cardW - 56;
+      const by = cardY + 23;
+      ui.fillRoundRect(bx, by, 44, 28, 4, P.cream);
+      ui.strokeRoundRect(bx, by, 44, 28, 4, P.ink, 2);
+      ctx.fillStyle = P.ink;
+      ctx.textAlign = 'center';
+      ctx.font = '800 12px sans-serif';
+      ctx.fillText('进入', bx + 22, by + 14);
     }
     ctx.restore();
 
@@ -220,20 +177,19 @@ export class HomeView {
       y: startY,
       w: btnW,
       h: 58,
-      r: 18,
       label: `开始盲开 · 第 ${curLevel} 关`,
       sublabel: LEVELS[curLevel - 1] ? LEVELS[curLevel - 1].name : '经典大圆',
       bg: '#F97316',
-      bgEnd: '#EA580C',
+      bgEnd: '#C2410C',
       border: '#FED7AA',
-      glow: 'rgba(249, 115, 22, 0.55)',
-      fontSize: 19,
+      glow: true,
+      fontSize: 18.5,
       onClick: () => actions.onStartLevel(curLevel),
     });
 
-    // === BOTTOM 3 NAV BUTTONS ===
+    // === BOTTOM 3 NAV BUTTONS (Warm Retro Cream & Emerald) ===
     const navY = h - safeBot - 122;
-    const gap = 10;
+    const gap = 8;
     const subW = (btnW - gap * 2) / 3;
     const canCheckin = storage.canClaimCheckinToday();
 
@@ -243,11 +199,10 @@ export class HomeView {
       y: navY,
       w: subW,
       h: 50,
-      r: 14,
-      label: '🗺️ 选关',
+      label: '选关',
       sublabel: `${curLevel}/20`,
-      bg: '#1E293B',
-      border: 'rgba(148, 163, 184, 0.35)',
+      bg: P.cream,
+      textColor: P.ink,
       fontSize: 14,
       onClick: () => actions.onOpenLevels(),
     });
@@ -258,11 +213,10 @@ export class HomeView {
       y: navY,
       w: subW,
       h: 50,
-      r: 14,
-      label: '🛒 车库商店',
-      sublabel: '皮肤/道具',
-      bg: '#1E293B',
-      border: 'rgba(56, 189, 248, 0.4)',
+      label: '车库商店',
+      sublabel: '载具/特效',
+      bg: P.cream,
+      textColor: P.ink,
       fontSize: 14,
       onClick: () => actions.onOpenShop(),
     });
@@ -273,18 +227,18 @@ export class HomeView {
       y: navY,
       w: subW,
       h: 50,
-      r: 14,
-      label: '📅 7日签到',
+      label: '7日签到',
       sublabel: canCheckin ? '可领奖!' : '已签到',
-      bg: canCheckin ? '#0F766E' : '#1E293B',
-      border: canCheckin ? '#5EEAD4' : 'rgba(148, 163, 184, 0.35)',
+      bg: canCheckin ? P.green : P.cream,
+      border: canCheckin ? '#86EFAC' : P.ink,
+      textColor: canCheckin ? '#FFFFFF' : P.ink,
       fontSize: 14,
       onClick: () => actions.onOpenCheckin(),
     });
 
     // Full WeChat Health Gaming Notice (required for review)
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.58)';
-    ctx.font = '400 9.5px sans-serif';
+    ctx.fillStyle = 'rgba(255, 248, 231, 0.85)';
+    ctx.font = '600 9.5px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(RELEASE_CONFIG.healthNoticeLine1, w / 2, h - safeBot - 44);
     ctx.fillText(RELEASE_CONFIG.healthNoticeLine2, w / 2, h - safeBot - 28);
@@ -293,35 +247,40 @@ export class HomeView {
   renderLevelSelect(ui, actions) {
     const ctx = ui.ctx;
     const w = ui.width;
-    const h = ui.height;
     const safeTop = ui.safeTop || 44;
 
-    ctx.fillStyle = 'rgba(9, 13, 26, 0.94)';
-    ctx.fillRect(0, 0, w, h);
+    ui.drawPixelBackdrop();
 
-    // Header
+    // Floating top bar over sunlit pixel desert sky
     ui.drawButton({
       id: 'levels_back',
       x: 16,
       y: safeTop,
       w: 72,
       h: 34,
-      r: 17,
       label: '← 返回',
-      bg: '#1E293B',
-      border: 'rgba(148,163,184,0.35)',
-      fontSize: 14,
+      bg: P.cream,
+      textColor: P.ink,
+      fontSize: 13.5,
       onClick: () => actions.onBackHome(),
     });
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 20px sans-serif';
+    ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('全部关卡 (20关)', w / 2, safeTop + 17);
+    ctx.font = '900 20px sans-serif';
+    ctx.lineJoin = 'miter';
+    ctx.lineWidth = 5;
+    ctx.fillStyle = P.ink;
+    ctx.fillText('全部关卡 (20关)', w / 2 + 2, safeTop + 56);
+    ctx.strokeStyle = P.ink;
+    ctx.strokeText('全部关卡 (20关)', w / 2, safeTop + 54);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillText('全部关卡 (20关)', w / 2, safeTop + 54);
+    ctx.restore();
 
     // Chapter tabs (4 chapters)
-    const tabY = safeTop + 54;
+    const tabY = safeTop + 78;
     const chapters = ['第一章', '第二章', '第三章', '第四章'];
     const pad = 16;
     const gap = 8;
@@ -334,10 +293,10 @@ export class HomeView {
         y: tabY,
         w: tabW,
         h: 36,
-        r: 12,
         label: chapters[i],
-        bg: active ? '#F97316' : '#1E293B',
-        border: active ? '#FED7AA' : 'rgba(148,163,184,0.25)',
+        bg: active ? P.orange : P.cream,
+        border: active ? '#FED7AA' : P.ink,
+        textColor: active ? '#FFFFFF' : P.ink,
         fontSize: 13,
         onClick: () => { this.levelPage = i; },
       });
@@ -345,13 +304,13 @@ export class HomeView {
 
     const startIdx = this.levelPage * 5;
     const chapterLevels = LEVELS.slice(startIdx, startIdx + 5);
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '600 13px sans-serif';
+    ctx.fillStyle = P.inkSoft;
+    ctx.font = '800 13px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(chapterLevels[0].chapter, 20, 158);
+    ctx.fillText(`▶ ${chapterLevels[0].chapter}`, 18, tabY + 54);
 
     const unlocked = storage.state.unlockedLevel;
-    let y = 176;
+    let y = tabY + 72;
     const rowH = 74;
     for (const lvl of chapterLevels) {
       const isLocked = lvl.levelId > unlocked;
@@ -360,38 +319,41 @@ export class HomeView {
       const cardX = 16;
       const cardW = w - 32;
 
-      ui.fillRoundRect(cardX, y, cardW, rowH, 16, isLocked ? 'rgba(30,41,59,0.5)' : 'rgba(30,41,59,0.92)');
-      ui.strokeRoundRect(cardX, y, cardW, rowH, 16, isLocked ? 'rgba(71,85,105,0.3)' : 'rgba(56,189,248,0.4)', 1.2);
+      ui.drawPixelPanel(cardX, y, cardW, rowH, {
+        fill: isLocked ? P.creamDark : P.cream,
+        accent: !isLocked && stars >= 3 ? P.gold : null,
+        shadow: isLocked ? 2 : 4,
+        variant: !isLocked && stars >= 3 ? 'gold' : 'window',
+      });
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isLocked ? '#64748B' : '#FFFFFF';
-      ctx.font = '700 16px sans-serif';
+      ctx.fillStyle = isLocked ? P.inkMuted : P.ink;
+      ctx.font = '900 15.5px sans-serif';
       ctx.fillText(`第 ${lvl.levelId} 关 · ${lvl.name}`, cardX + 16, y + 26);
 
       const starStr = isLocked
         ? '🔒 通过前一关解锁'
         : `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  最高 ${bestScore} 分`;
-      ctx.fillStyle = isLocked ? '#64748B' : (stars > 0 ? '#FACC15' : '#94A3B8');
-      ctx.font = '600 13px sans-serif';
-      ctx.fillText(starStr, cardX + 16, y + 52);
+      ctx.fillStyle = isLocked ? P.inkMuted : (stars > 0 ? P.woodLight : P.inkSoft);
+      ctx.font = '700 12.5px sans-serif';
+      ctx.fillText(starStr, cardX + 16, y + 51);
 
       if (!isLocked) {
         ui.drawButton({
           id: `lvl_play_${lvl.levelId}`,
-          x: cardX + cardW - 86,
-          y: y + 19,
+          x: cardX + cardW - 14 - 72,
+          y: y + 20,
           w: 72,
-          h: 36,
-          r: 12,
+          h: 34,
           label: '挑战',
-          bg: '#2563EB',
-          bgEnd: '#0284C7',
-          fontSize: 14,
+          bg: P.sky,
+          bgEnd: P.blue,
+          fontSize: 13.5,
           onClick: () => actions.onStartLevel(lvl.levelId),
         });
       }
-      y += rowH + 12;
+      y += rowH + 11;
     }
   }
 }
