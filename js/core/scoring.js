@@ -69,9 +69,11 @@ function meanNearestScore(sourcePts, refPts, rFull, rZero) {
   return sum / sourcePts.length;
 }
 
-export function evaluateRun({ targetPoints, playerPoints, peekCount = 0, wideWheel = false }) {
-  const T = resamplePath(targetPoints, SCORING_CONFIG.RESAMPLE_STEP);
-  const P = resamplePath(playerPoints, SCORING_CONFIG.RESAMPLE_STEP);
+export function evaluateRun({ targetPoints, playerPoints, peekCount = 0, wideWheel = false, mapScale = 1 }) {
+  const safeScale = Math.max(1, mapScale || 1);
+  const step = SCORING_CONFIG.RESAMPLE_STEP * Math.min(1.6, Math.sqrt(safeScale));
+  const T = resamplePath(targetPoints, step);
+  const P = resamplePath(playerPoints, step);
 
   if (T.length < 2 || P.length < 3) {
     const fallbackRank = SCORE_RANKS[SCORE_RANKS.length - 1];
@@ -87,8 +89,10 @@ export function evaluateRun({ targetPoints, playerPoints, peekCount = 0, wideWhe
     };
   }
 
-  const rFull = SCORING_CONFIG.FULL_TOLERANCE_RADIUS * (wideWheel ? SCORING_CONFIG.WIDE_WHEEL_BONUS : 1);
-  const rZero = SCORING_CONFIG.ZERO_TOLERANCE_RADIUS * (wideWheel ? 1.12 : 1);
+  // Gently widen lateral tolerance on progressive large & 2-3x Mega Maps so blind long-distance driving remains fair
+  const scaleTol = Math.min(1.55, Math.max(1, Math.pow(safeScale, 0.42)));
+  const rFull = SCORING_CONFIG.FULL_TOLERANCE_RADIUS * scaleTol * (wideWheel ? SCORING_CONFIG.WIDE_WHEEL_BONUS : 1);
+  const rZero = SCORING_CONFIG.ZERO_TOLERANCE_RADIUS * scaleTol * (wideWheel ? 1.12 : 1);
 
   const recall = meanNearestScore(T, P, rFull, rZero);
   const precision = meanNearestScore(P, T, rFull, rZero);

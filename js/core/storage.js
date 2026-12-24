@@ -1,4 +1,5 @@
 import { ECONOMY_CONFIG } from '../config/game-config';
+import { TOTAL_LEVELS } from '../config/levels';
 
 const STORAGE_KEY = 'blind_drift_3d_save_v1';
 
@@ -72,6 +73,7 @@ function createDefaultState() {
     privacyAccepted: false,
     stats: {
       gamesPlayed: 0,
+      chestProgress: 0, // 0..3 runs toward Lucky Supply Chest (1/3=46%, 2/3=92% Zeigarnik anchor, 3/3=100% open!)
       totalDraws: 0,
       drawsSinceLastSSR: 0,
       onboardingSSRGranted: false,
@@ -361,12 +363,35 @@ class StorageManager {
     const isFirstClear = passed && prevStars === 0;
     if (score > prevBest) this.state.bestScores[levelId] = score;
     if (stars > prevStars) this.state.bestStars[levelId] = stars;
-    if (passed && levelId >= this.state.unlockedLevel && levelId < 20) {
+    if (passed && levelId >= this.state.unlockedLevel && levelId < TOTAL_LEVELS) {
       this.state.unlockedLevel = levelId + 1;
     }
     this.state.stats.gamesPlayed += 1;
+    this.state.stats.chestProgress = Math.min(3, (this.state.stats.chestProgress || 0) + 1);
     this.save();
     return { isFirstClear, isNewBest: score > prevBest };
+  }
+
+  getChestMilestone() {
+    const count = Math.max(0, Math.min(3, this.state.stats.chestProgress || 0));
+    // Non-linear visual anchor: 0/3->0%, 1/3->46%, 2/3->92% (Zeigarnik 90-94% sweet spot!), 3/3->100%
+    const pctMap = [0, 0.46, 0.92, 1.0];
+    return {
+      count,
+      max: 3,
+      pct: pctMap[count] ?? 0,
+      ready: count >= 3,
+      rewardCoins: 120,
+    };
+  }
+
+  claimChestMilestone() {
+    const cur = this.getChestMilestone();
+    if (!cur.ready) return { claimed: false, coins: 0 };
+    this.state.stats.chestProgress = 0;
+    this.state.coins += cur.rewardCoins;
+    this.save();
+    return { claimed: true, coins: cur.rewardCoins };
   }
 
   getCheckinStatus() {

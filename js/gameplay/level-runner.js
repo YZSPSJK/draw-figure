@@ -1,6 +1,6 @@
-import { ECONOMY_CONFIG, GAME_STATES, PHYSICS, SCORING_CONFIG } from '../config/game-config';
+import { ECONOMY_CONFIG, GAME_STATES, PHYSICS, SCORE_RANKS, SCORING_CONFIG } from '../config/game-config';
 import { LOTTERY_SLOTS, TRIAL_DROP_POOL, TRIAL_VFX_DROP_POOL, getItemById, getTrailById, getVehicleById, getVfxById } from '../config/assets-catalog';
-import { MYSTERY_EVENTS, pickMysteryEvent, pickSupplyItemId } from '../config/mystery-events';
+import { MYSTERY_EVENTS, pickMysteryEvent, pickSupplyItemId, rollStarJackpotBounty } from '../config/mystery-events';
 import { pickLevelFailTaunt, pickLevelWinTaunt } from '../config/taunts';
 import { getLevelById } from '../config/levels';
 import { getLandmarkCollisionRadius } from '../scene3d/landmarks';
@@ -72,6 +72,13 @@ export class LevelRunner {
     this.crashedOut = false;
     this.lastCountdownBeat = 0;
 
+    // Multi-stage Relay, Black Hole pull feedback & Star-Gated Temporary Bounty
+    this.relayStageIndex = 0;
+    this.relayStageCount = 1;
+    this.relayStageScores = [];
+    this.blackHolePull = 0;
+    this.pendingBounty = null; // { tier, kind, id, name, shortName, iconKey, requiredStars, claimed, missed, resultText }
+
     // Trial trail/vfx & post-level outcome
     this.activeTrailInfo = { trailId: 'sand_orange', isTrial: false, remaining: 0 };
     this.activeVfxInfo = { vfxId: 'vfx_dust', isTrial: false, remaining: 0 };
@@ -91,6 +98,51 @@ export class LevelRunner {
     this.transitionToPose = null;
   }
 
+  getActiveStage() {
+    if (this.level && this.level.mode === 'relay' && Array.isArray(this.level.stages) && this.level.stages.length > 0) {
+      return this.level.stages[Math.min(this.relayStageIndex, this.level.stages.length - 1)];
+    }
+    return this.level;
+  }
+
+  loadCurrentStageIntoWorld({ preserveBanner = false } = {}) {
+    const active = this.getActiveStage();
+    this.roulette = null;
+    if (!preserveBanner) this.eventBanner = null;
+    this.bumpCooldown = 0;
+    this.bumpShakeTimer = 0;
+    this.invulnTimer = 0;
+    this.blackHolePull = 0;
+    this.lastCountdownBeat = 0;
+    this.effects = { ink: null, banana: null, poison: null, chili: null, ice: null };
+    this.radarPulseTimer = 0;
+
+    this.controller.reset();
+    this.state = GAME_STATES.PREVIEW;
+    this.stateTime = 0;
+
+    this.carPos = { x: active.startPoint.x, z: active.startPoint.z };
+    this.heading = active.startHeading;
+    this.targetLength = Math.max(10, computePathLength(active.points));
+    this.traveledDist = 0;
+    this.distSinceLastSample = 0;
+    this.distSinceLastVibrate = 0;
+    this.playerPoints = [{ x: this.carPos.x, z: this.carPos.z }];
+
+    this.peeksUsed = 0;
+    this.peekTimer = 0;
+    this.peekIsDrone = false;
+
+    this.world.loadLevel(this.level, {
+      vehicleId: storage.state.equippedVehicle,
+      trailId: this.activeTrailInfo.trailId,
+      vfxId: this.activeVfxInfo.vfxId,
+      wideWheel: this.equippedWideWheel,
+      ghostPoints: this.relayStageIndex === 0 ? this.ghostPoints : null,
+      stage: active,
+    });
+  }
+
   startLevel(levelId, options = {}) {
     this.level = getLevelById(levelId);
     this.ghostPoints = options.ghostPoints || null;
@@ -101,35 +153,20 @@ export class LevelRunner {
     this.radarPulseTimer = 0;
     this.doubleCoinsActive = false;
     this.mysteryBonusCoins = 0;
+    this.pendingBounty = null;
 
-    this.roulette = null;
-    this.eventBanner = null;
-    this.bumpCooldown = 0;
-    this.bumpShakeTimer = 0;
     this.maxHp = 3;
     this.hp = 3;
-    this.invulnTimer = 0;
     this.hpHurtFlash = 0;
     this.crashedOut = false;
-    this.lastCountdownBeat = 0;
-    this.effects = { ink: null, banana: null, poison: null, chili: null, ice: null };
-
-    this.controller.reset();
-    this.state = GAME_STATES.PREVIEW;
-    this.stateTime = 0;
     this.totalTime = 0;
 
-    this.carPos = { x: this.level.startPoint.x, z: this.level.startPoint.z };
-    this.heading = this.level.startHeading;
-    this.targetLength = Math.max(10, computePathLength(this.level.points));
-    this.traveledDist = 0;
-    this.distSinceLastSample = 0;
-    this.distSinceLastVibrate = 0;
-    this.playerPoints = [{ x: this.carPos.x, z: this.carPos.z }];
+    this.relayStageIndex = 0;
+    this.relayStageCount = (this.level.mode === 'relay' && Array.isArray(this.level.stages))
+      ? this.level.stages.length
+      : 1;
+    this.relayStageScores = [];
 
-    this.peeksUsed = 0;
-    this.peekTimer = 0;
-    this.peekIsDrone = false;
     this.result = null;
     this.resultRewardClaimed = false;
     this.trialExtendedThisResult = false;
@@ -150,13 +187,7 @@ export class LevelRunner {
       this.trialTriggeredThisLevel = null;
     }
 
-    this.world.loadLevel(this.level, {
-      vehicleId: storage.state.equippedVehicle,
-      trailId: this.activeTrailInfo.trailId,
-      vfxId: this.activeVfxInfo.vfxId,
-      wideWheel: this.equippedWideWheel,
-      ghostPoints: this.ghostPoints,
-    });
+    this.loadCurrentStageIntoWorld({ preserveBanner: false });
   }
 
   isPoisonActive() {
@@ -185,8 +216,56 @@ export class LevelRunner {
     };
   }
 
+  damagePlayer(title, subtitle, iconKey = 'px_heart_empty', blockableByShield = false) {
+    if (this.invulnTimer > 0) return false;
+    if (blockableByShield && this.shieldActive) {
+      this.shieldActive = false;
+      this.invulnTimer = 0.85;
+      audioManager.playSfx('win_normal', 0.88);
+      audioManager.vibrateShort('medium');
+      this.showEventBanner({
+        title: '护盾挡下危险！',
+        subtitle: '已免疫本次红心扣除',
+        accent: '#34D399',
+        bg: 'rgba(6, 78, 59, 0.94)',
+        icon: '',
+        iconKey: 'icon_item_shield',
+        duration: 1.7,
+      });
+      return false;
+    }
+
+    this.hp = Math.max(0, this.hp - 1);
+    this.invulnTimer = 1.15;
+    this.hpHurtFlash = 0.55;
+    this.bumpCooldown = 0.42;
+    this.bumpShakeTimer = 0.28;
+    audioManager.playSfx('fail', 0.68);
+    audioManager.vibrateShort('heavy');
+
+    if (this.hp <= 0) {
+      this.crashedOut = true;
+      this.playerPoints.push({ x: this.carPos.x, z: this.carPos.z });
+      this.world.playerTrail.pushPoint(this.carPos.x, this.carPos.z, this.totalTime, this.heading, true);
+      this.enterTransitionOut();
+      return true;
+    }
+
+    this.showEventBanner({
+      title,
+      subtitle: subtitle || `剩余生命 ${this.hp}/${this.maxHp}`,
+      accent: '#EA580C',
+      bg: 'rgba(154, 52, 18, 0.92)',
+      icon: '',
+      iconKey,
+      duration: 1.4,
+    });
+    return true;
+  }
+
   resolveLandmarkCollisions() {
-    const pool = this.level && this.level.landmarksPool;
+    const active = this.getActiveStage();
+    const pool = active && active.landmarksPool;
     if (!pool || pool.length === 0) return false;
 
     const carR = PHYSICS.CAR_COLLISION_RADIUS || 1.05;
@@ -211,11 +290,9 @@ export class LevelRunner {
         nz = -Math.cos(this.heading);
       }
 
-      // Push car cleanly outside solid landmark footprint
       this.carPos.x = lm.x + nx * (minDist + 0.05);
       this.carPos.z = lm.z + nz * (minDist + 0.05);
 
-      // Deflect heading smoothly along the outward tangent so the car bounces/slides off naturally
       const fx = Math.sin(this.heading);
       const fz = Math.cos(this.heading);
       const dot = fx * nx + fz * nz;
@@ -230,32 +307,8 @@ export class LevelRunner {
       bumped = true;
     }
 
-    if (bumped && this.invulnTimer <= 0) {
-      this.hp = Math.max(0, this.hp - 1);
-      this.invulnTimer = 1.15;
-      this.hpHurtFlash = 0.55;
-      this.bumpCooldown = 0.42;
-      this.bumpShakeTimer = 0.28;
-      audioManager.playSfx('fail', 0.65);
-      audioManager.vibrateShort('heavy');
-
-      if (this.hp <= 0) {
-        this.crashedOut = true;
-        this.playerPoints.push({ x: this.carPos.x, z: this.carPos.z });
-        this.world.playerTrail.pushPoint(this.carPos.x, this.carPos.z, this.totalTime, this.heading, true);
-        this.enterTransitionOut();
-        return true;
-      }
-
-      this.showEventBanner({
-        title: '撞到障碍！生命 -1',
-        subtitle: `剩余生命 ${this.hp}/${this.maxHp}`,
-        accent: '#EA580C',
-        bg: 'rgba(154, 52, 18, 0.92)',
-        icon: '',
-        iconKey: 'px_heart_empty',
-        duration: 1.35,
-      });
+    if (bumped) {
+      this.damagePlayer('撞到障碍！生命 -1', `剩余生命 ${Math.max(0, this.hp - 1)}/${this.maxHp}`, 'px_heart_empty', false);
     }
     return bumped;
   }
@@ -267,6 +320,7 @@ export class LevelRunner {
       this.hpHurtFlash > 0 ||
       this.invulnTimer > 0 ||
       this.radarPulseTimer > 0 ||
+      this.blackHolePull > 0.05 ||
       this.effects.ink ||
       this.effects.banana ||
       this.effects.poison ||
@@ -332,7 +386,7 @@ export class LevelRunner {
 
     this.state = GAME_STATES.TRANSITION_IN;
     this.stateTime = 0;
-    this.transitionFromPose = this.world.getTopDownPose(this.level);
+    this.transitionFromPose = this.world.getTopDownPose(this.getActiveStage());
     this.transitionToPose = this.world.getChasePose(this.carPos, this.heading);
     audioManager.playSfx('go', 0.92);
     audioManager.vibrateShort('medium');
@@ -420,6 +474,7 @@ export class LevelRunner {
       levelId: this.level.levelId,
       hasActiveControlPenalty: hasControlPenalty,
       hasDoubleCoins: this.doubleCoinsActive,
+      hasPendingBounty: Boolean(this.pendingBounty),
       eventCount,
     });
 
@@ -463,7 +518,27 @@ export class LevelRunner {
       return;
     }
 
-    if (ev.id === 'ssr_permanent') {
+    if (ev.id === 'star_jackpot') {
+      const rolled = rollStarJackpotBounty(storage.state);
+      this.pendingBounty = {
+        ...rolled,
+        claimed: false,
+        missed: false,
+        resultText: '',
+      };
+      const starReqStr = '★'.repeat(rolled.requiredStars);
+      audioManager.playSfx('win_ssr', 0.95);
+      audioManager.vibrateLong();
+      this.showEventBanner({
+        title: `悬赏大奖：${rolled.shortName}`,
+        subtitle: `临时锁定！需本关 ${starReqStr} 通关即可带走`,
+        accent: '#FACC15',
+        bg: ev.bg,
+        icon: '',
+        iconKey: rolled.iconKey,
+        duration: 2.8,
+      });
+    } else if (ev.id === 'ssr_permanent') {
       const ssrSlots = LOTTERY_SLOTS.filter((s) => s.rarity === 'SSR');
       const unowned = ssrSlots.filter((s) => !storage.isLotterySlotOwned(s));
       const pool = unowned.length > 0 ? unowned : ssrSlots;
@@ -727,11 +802,8 @@ export class LevelRunner {
     this.eventBanner = null;
     this.bumpCooldown = 0;
     this.bumpShakeTimer = 0;
-    this.maxHp = 3;
-    this.hp = 3;
     this.invulnTimer = 0;
-    this.hpHurtFlash = 0;
-    this.crashedOut = false;
+    this.blackHolePull = 0;
     this.lastCountdownBeat = 0;
     this.effects = { ink: null, banana: null, poison: null, chili: null, ice: null };
     this.controller.reset();
@@ -739,13 +811,149 @@ export class LevelRunner {
       pos: this.world.camPos.clone(),
       look: this.world.camLook.clone(),
     };
-    this.transitionToPose = this.world.getResultTopDownPose(this.level, this.playerPoints);
+    this.transitionToPose = this.world.getResultTopDownPose(this.getActiveStage(), this.playerPoints);
   }
 
-  enterResult() {
+  settlePendingBounty(evalRes) {
+    if (!this.pendingBounty) return;
+    const b = this.pendingBounty;
+    const starStr = '★'.repeat(b.requiredStars);
+    if (evalRes.passed && evalRes.stars >= b.requiredStars) {
+      b.claimed = true;
+      b.missed = false;
+      if (b.kind === 'vehicle') {
+        if (storage.state.ownedVehicles.includes(b.id)) {
+          const c = b.duplicateCoins || 200;
+          storage.addCoins(c);
+          b.resultText = `悬赏达成！已拥有「${b.shortName}」折算 +${c} 金币`;
+        } else {
+          storage.unlockVehicle(b.id);
+          storage.equipVehicle(b.id);
+          b.resultText = `悬赏达成 (${starStr})！永久解锁载具「${b.shortName}」`;
+        }
+      } else if (b.kind === 'trail') {
+        if (storage.state.ownedTrails.includes(b.id)) {
+          const c = b.duplicateCoins || 180;
+          storage.addCoins(c);
+          b.resultText = `悬赏达成！已拥有「${b.shortName}」折算 +${c} 金币`;
+        } else {
+          storage.unlockTrail(b.id);
+          storage.equipTrail(b.id);
+          b.resultText = `悬赏达成 (${starStr})！永久解锁车辙「${b.shortName}」`;
+        }
+      } else if (b.kind === 'vfx') {
+        if (storage.state.ownedVfx.includes(b.id)) {
+          const c = b.duplicateCoins || 180;
+          storage.addCoins(c);
+          b.resultText = `悬赏达成！已拥有「${b.shortName}」折算 +${c} 金币`;
+        } else {
+          storage.unlockVfx(b.id);
+          storage.equipVfx(b.id);
+          b.resultText = `悬赏达成 (${starStr})！永久解锁拖尾「${b.shortName}」`;
+        }
+      } else if (b.kind === 'trail_trial') {
+        storage.recordDiscoveredEvent(`trial_trail:${b.id}`);
+        storage.addTrialTrail(b.id, 2, true);
+        b.resultText = `悬赏达成 (${starStr})！已获得「${b.shortName}」`;
+      } else if (b.kind === 'vfx_trial') {
+        storage.recordDiscoveredEvent(`trial_vfx:${b.id}`);
+        storage.addTrialVfx(b.id, 2, true);
+        b.resultText = `悬赏达成 (${starStr})！已获得「${b.shortName}」`;
+      }
+      audioManager.playSfx('win_ssr', 0.92);
+    } else {
+      b.claimed = false;
+      b.missed = true;
+      b.resultText = `未达 ${starStr} 通关 · 临时大奖「${b.shortName}」已失效`;
+    }
+  }
+
+  handleStageCompleted() {
+    const active = this.getActiveStage();
+    if (this.level.mode === 'relay' && !this.crashedOut) {
+      const stageEval = evaluateRun({
+        targetPoints: active.points,
+        playerPoints: this.playerPoints,
+        peekCount: this.peeksUsed,
+        wideWheel: this.equippedWideWheel,
+        mapScale: this.level.mapScale || 1,
+      });
+
+      if (!stageEval.passed) {
+        // Relay rule: failing a stage deducts 1 red heart and retries THIS SAME STAGE (not from Stage 1!)
+        this.hp = Math.max(0, this.hp - 1);
+        this.hpHurtFlash = 0.65;
+        audioManager.playSfx('fail', 0.8);
+        audioManager.vibrateShort('heavy');
+
+        if (this.hp <= 0) {
+          this.crashedOut = true;
+          this.enterResult(stageEval);
+          return;
+        }
+
+        const stageNum = this.relayStageIndex + 1;
+        this.showEventBanner({
+          title: `第 ${stageNum}/${this.relayStageCount} 段未达 60 分！红心 -1`,
+          subtitle: `重跑当前段「${active.name}」（剩余生命 ${this.hp}/${this.maxHp}）`,
+          accent: '#EF4444',
+          bg: 'rgba(153, 27, 27, 0.94)',
+          icon: '',
+          iconKey: 'px_heart_empty',
+          duration: 2.4,
+        });
+        this.loadCurrentStageIntoWorld({ preserveBanner: true });
+        return;
+      }
+
+      // Stage passed!
+      this.relayStageScores[this.relayStageIndex] = stageEval.score;
+      if (this.relayStageIndex + 1 < this.relayStageCount) {
+        const doneNum = this.relayStageIndex + 1;
+        this.relayStageIndex += 1;
+        const nextStage = this.getActiveStage();
+        audioManager.playSfx('win_normal', 0.88);
+        audioManager.vibrateShort('medium');
+        this.showEventBanner({
+          title: `第 ${doneNum}/${this.relayStageCount} 段通过 (${stageEval.score}分)！`,
+          subtitle: `继续接力第 ${this.relayStageIndex + 1} 段：${nextStage.name}`,
+          accent: '#16A34A',
+          bg: 'rgba(6, 78, 59, 0.94)',
+          icon: '',
+          iconKey: 'px_heart_full',
+          duration: 2.3,
+        });
+        this.loadCurrentStageIntoWorld({ preserveBanner: true });
+        return;
+      }
+
+      // All relay stages passed! Blend average score across stages cleanly
+      const avgScore = Math.round(
+        this.relayStageScores.reduce((acc, s) => acc + s, 0) / Math.max(1, this.relayStageScores.length)
+      );
+      const finalRank = SCORE_RANKS.find((r) => avgScore >= r.min) || SCORE_RANKS[SCORE_RANKS.length - 1];
+      const finalStars = avgScore >= SCORING_CONFIG.THREE_STAR_SCORE
+        ? 3
+        : (avgScore >= SCORING_CONFIG.TWO_STAR_SCORE ? 2 : 1);
+      this.enterResult({
+        ...stageEval,
+        score: avgScore,
+        stars: finalStars,
+        passed: true,
+        rank: finalRank,
+        relayScores: this.relayStageScores.slice(),
+      });
+      return;
+    }
+
+    this.enterResult();
+  }
+
+  enterResult(overrideEval = null) {
+    const active = this.getActiveStage();
     this.state = GAME_STATES.RESULT;
     this.stateTime = 0;
-    this.world.setCameraResultTopDown(this.level, this.playerPoints);
+    this.world.setCameraResultTopDown(active, this.playerPoints);
     this.world.setFogOpen();
     this.world.setTargetVisibleOpacity(0.95);
 
@@ -756,11 +964,12 @@ export class LevelRunner {
       storage.consumeActiveVfxTrialIfAny();
     }
 
-    const evalRes = evaluateRun({
-      targetPoints: this.level.points,
+    const evalRes = overrideEval || evaluateRun({
+      targetPoints: active.points,
       playerPoints: this.playerPoints,
       peekCount: this.peeksUsed,
       wideWheel: this.equippedWideWheel,
+      mapScale: this.level.mapScale || 1,
     });
     if (this.crashedOut) {
       evalRes.passed = false;
@@ -770,11 +979,14 @@ export class LevelRunner {
       evalRes.rank = {
         ...evalRes.rank,
         stars: 0,
-        title: '障碍粉碎机',
-        subtitle: '三颗爱心已扣光',
+        title: '三心耗尽',
+        subtitle: '红心已扣满，再战一局',
       };
     }
     this.result = evalRes;
+
+    // Settle Star-Gated Temporary Bounty against final stars!
+    this.settlePendingBounty(evalRes);
 
     const record = storage.recordLevelResult(this.level.levelId, evalRes.score, evalRes.stars, evalRes.passed);
     this.isFirstClear = record.isFirstClear;
@@ -884,7 +1096,13 @@ export class LevelRunner {
   }
 
   getSpeed() {
-    const base = this.level.difficulty.speedMode === 'fast' ? PHYSICS.SPEED_FAST : PHYSICS.SPEED_NORMAL;
+    let base = this.level.difficulty.speedMode === 'fast' ? PHYSICS.SPEED_FAST : PHYSICS.SPEED_NORMAL;
+    // Mega Maps (2-3x scale) get an exhilarating 1.24x cruise boost so huge expeditions feel snappy!
+    if (this.level && this.level.mode === 'mega') {
+      base *= 1.24;
+    } else if (this.level && (this.level.mapScale || 1) > 1.35) {
+      base *= 1 + Math.min(0.16, ((this.level.mapScale || 1) - 1.35) * 0.28);
+    }
     return this.isChiliActive() ? base * 1.65 : base;
   }
 
@@ -955,7 +1173,10 @@ export class LevelRunner {
     let spinAngleOffset = 0;
 
     if (this.state === GAME_STATES.PREVIEW) {
-      this.world.setCameraTopDown(this.level, 1);
+      const active = this.getActiveStage();
+      this.updateMysteryEffects(dt);
+      this.world.hazards.updateAndCheck(dt, this.totalTime, this.carPos, 1.05, false);
+      this.world.setCameraTopDown(active, 1);
       this.world.setFogOpen();
       this.world.setTargetVisibleOpacity(0.95);
       this.world.setIntroGuideOpacity(0);
@@ -970,6 +1191,8 @@ export class LevelRunner {
         this.launchNow();
       }
     } else if (this.state === GAME_STATES.TRANSITION_IN) {
+      this.updateMysteryEffects(dt);
+      this.world.hazards.updateAndCheck(dt, this.totalTime, this.carPos, 1.05, false);
       this.world.setIntroGuideOpacity(0);
       const dur = 1.0;
       const t = Math.min(1, this.stateTime / dur);
@@ -1029,6 +1252,39 @@ export class LevelRunner {
       this.carPos.x += Math.sin(this.heading) * stepDist;
       this.carPos.z += Math.cos(this.heading) * stepDist;
 
+      // Black Hole Gravity Pull (bends trajectory & pulls toward vortex!)
+      const bhRes = this.world.blackHoles.applyGravity(this.carPos, this.heading, dt);
+      this.blackHolePull = bhRes.pullIntensity;
+      this.heading += bhRes.headingDelta;
+      if (bhRes.coreHit) {
+        this.damagePlayer('卷入黑洞奇点！生命 -1', `被强引力甩出 · 剩余生命 ${Math.max(0, this.hp - 1)}/${this.maxHp}`, 'px_heart_empty', false);
+        if (this.state !== GAME_STATES.PLAYING) {
+          this.world.setIntroGuideOpacity(0);
+          return;
+        }
+      }
+
+      // Adventure Proximity-Triggered Red-Ring Traps (meteor / spike / bomb / mine)
+      const hzHit = this.world.hazards.updateAndCheck(
+        dt,
+        this.totalTime,
+        this.carPos,
+        PHYSICS.CAR_COLLISION_RADIUS || 1.05,
+        true
+      );
+      if (hzHit) {
+        this.damagePlayer(
+          hzHit.title,
+          `触发【${hzHit.label}】 · 剩余生命 ${Math.max(0, this.hp - 1)}/${this.maxHp}`,
+          'px_heart_empty',
+          true
+        );
+        if (this.state !== GAME_STATES.PLAYING) {
+          this.world.setIntroGuideOpacity(0);
+          return;
+        }
+      }
+
       // Solid physical collision resolution against all desert landmarks (crashes out if HP reaches 0!)
       this.resolveLandmarkCollisions();
       if (this.state !== GAME_STATES.PLAYING) {
@@ -1042,7 +1298,7 @@ export class LevelRunner {
 
       // Check floating "?" Mystery Box pickup
       if (!this.roulette) {
-        const picked = this.world.mysteryBoxes.checkPickup(this.carPos.x, this.carPos.z, 2.05);
+        const picked = this.world.mysteryBoxes.checkPickup(this.carPos.x, this.carPos.z, 2.2);
         if (picked) {
           this.startMysteryRoulette();
         }
@@ -1066,7 +1322,7 @@ export class LevelRunner {
         this.peekTimer = Math.max(0, this.peekTimer - dt);
         const totalDur = this.peekIsDrone ? SCORING_CONFIG.DRONE_PEEK_DURATION : SCORING_CONFIG.PEEK_DURATION;
         const elapsed = totalDur - this.peekTimer;
-        const topPose = this.world.getResultTopDownPose(this.level, this.playerPoints);
+        const topPose = this.world.getResultTopDownPose(this.getActiveStage(), this.playerPoints);
         const chasePose = this.world.getChasePose(this.carPos, this.heading);
         let blend = 1;
         if (elapsed < 0.25) blend = elapsed / 0.25;
@@ -1105,8 +1361,9 @@ export class LevelRunner {
       }
 
       // Auto-finish conditions
+      const activeStage = this.getActiveStage();
       const progress = this.traveledDist / this.targetLength;
-      const goal = this.level.closed ? this.level.startPoint : this.level.endPoint;
+      const goal = activeStage.closed ? activeStage.startPoint : activeStage.endPoint;
       const distToGoal = Math.hypot(this.carPos.x - goal.x, this.carPos.z - goal.z);
       if (
         (progress >= PHYSICS.FINISH_MIN_PROGRESS && distToGoal <= PHYSICS.FINISH_RADIUS) ||
@@ -1124,7 +1381,7 @@ export class LevelRunner {
       this.world.setTargetVisibleOpacity(t * 0.95);
       this.world.setIntroGuideOpacity(0);
       if (t >= 1) {
-        this.enterResult();
+        this.handleStageCompleted();
       }
     }
 

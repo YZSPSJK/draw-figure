@@ -20,6 +20,7 @@ class AudioManager {
     this.bgmCtx = null;
     this.sfxPool = {};
     this.desiredBgm = 'bgm_desert';
+    this.webAudioCtx = null;
   }
 
   unlockByUserGesture() {
@@ -140,6 +141,51 @@ class AudioManager {
       ctx.stop();
       ctx.play();
     } catch (e) {}
+  }
+
+  // Ascending-pitch 16-bit chiptune coin chime (zero bundle size, climbs major pentatonic on combo impacts)
+  playCoinChime(stepIdx = 0) {
+    if (!storage.state.settings.sfxOn) return;
+    try {
+      if (!this.webAudioCtx) {
+        if (typeof wx !== 'undefined' && typeof wx.createWebAudioContext === 'function') {
+          this.webAudioCtx = wx.createWebAudioContext();
+        } else if (typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          this.webAudioCtx = new AC();
+        }
+      }
+      const ac = this.webAudioCtx;
+      if (!ac || typeof ac.createOscillator !== 'function') {
+        this.playSfx('tick', 0.65);
+        return;
+      }
+      if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+        ac.resume().catch(() => {});
+      }
+      // Bright C-major pentatonic climb: C6, D6, E6, G6, A6, C7, D7, E7...
+      const semitones = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+      const semi = semitones[Math.min(semitones.length - 1, Math.max(0, stepIdx))];
+      const baseFreq = 880 * Math.pow(2, semi / 12);
+      const now = ac.currentTime;
+
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.498, now + 0.045);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } catch (e) {
+      this.playSfx('tick', 0.65);
+    }
   }
 
   vibrateShort(type = 'light') {

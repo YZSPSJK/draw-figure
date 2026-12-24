@@ -100,6 +100,13 @@ export const ASSET_REGISTRY = {
   stack_landmark_tent: { path: 'assets/stacks/landmarks/tent.png', priority: 1, group: 'core', pixelated: true },
   stack_landmark_boulder: { path: 'assets/stacks/landmarks/boulder.png', priority: 1, group: 'core', pixelated: true },
   stack_landmark_palm: { path: 'assets/stacks/landmarks/palm.png', priority: 1, group: 'core', pixelated: true },
+
+  // === 7. HD-Voxel Sprite Stacking Adventure Hazards & Black Hole ===
+  stack_hazard_meteor: { path: 'assets/stacks/hazards/meteor.png', priority: 2, group: 'game', pixelated: true },
+  stack_hazard_spike: { path: 'assets/stacks/hazards/spike.png', priority: 2, group: 'game', pixelated: true },
+  stack_hazard_bomb: { path: 'assets/stacks/hazards/bomb.png', priority: 2, group: 'game', pixelated: true },
+  stack_hazard_mine: { path: 'assets/stacks/hazards/mine.png', priority: 2, group: 'game', pixelated: true },
+  stack_hazard_blackhole: { path: 'assets/stacks/hazards/blackhole.png', priority: 2, group: 'game', pixelated: true },
 };
 
 function createNativeImage() {

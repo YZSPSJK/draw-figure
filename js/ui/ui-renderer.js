@@ -1,5 +1,8 @@
 import { weappEnv } from '../libs/weapp-three-adapter';
 import { assetLoader } from '../core/asset-loader';
+import { audioManager } from '../core/audio-manager';
+import { storage } from '../core/storage';
+import { UIJuiceEngine } from './ui-juice';
 
 // Classic 16-bit Retro Pixel UI Palette & Renderer
 export const PIXEL_PALETTE = {
@@ -31,8 +34,8 @@ export class UIRenderer {
     const { screenWidth, screenHeight, pixelRatio, safeTop, safeBottom } = weappEnv;
     this.width = screenWidth;
     this.height = screenHeight;
-    // Cap offscreen 2D UI canvas DPR at 1.5x to cut WebGL texImage2D upload bandwidth by ~44%
-    this.dpr = Math.min(pixelRatio || 2, 1.5);
+    // Match native Retina up to 2x (dirty-flagged UI redraw avoids per-frame upload cost while keeping CADPA & text razor-sharp)
+    this.dpr = Math.min(pixelRatio || 2, 2);
     this.safeTop = safeTop || 44;
     this.safeBottom = safeBottom || 16;
 
@@ -46,6 +49,10 @@ export class UIRenderer {
     this.ctx.imageSmoothingEnabled = false;
     this.hitBoxes = [];
     this.toast = null; // { text, timer, duration }
+    this.juice = new UIJuiceEngine();
+    this.juice.setCoinsImmediate(storage.state.coins || 0);
+    this.activePressId = null;
+    this.lastButtonRects = new Map();
   }
 
   beginFrame() {
@@ -64,11 +71,108 @@ export class UIRenderer {
     for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
       const b = this.hitBoxes[i];
       if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        this.juice.triggerTapBounce(b.id);
         if (b.onClick) b.onClick();
         return b.id;
       }
     }
     return null;
+  }
+
+  // 0ms touch-down compression (-8%) for tactile arcade buttons
+  handleTouchStart(x, y, { immediate = false } = {}) {
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const b = this.hitBoxes[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        if (immediate) {
+          this.juice.triggerTapBounce(b.id);
+          audioManager.vibrateShort('light');
+          if (b.onClick) b.onClick();
+          return { hitId: b.id, fired: true };
+        }
+        this.activePressId = b.id;
+        this.juice.pressButton(b.id);
+        audioManager.vibrateShort('light');
+        return { hitId: b.id, fired: false };
+      }
+    }
+    return null;
+  }
+
+  // Finger-up damped spring overshoot (0.92 -> 1.05 -> 1.00) & click dispatch
+  handleTouchEnd(x, y) {
+    const prevId = this.activePressId;
+    this.activePressId = null;
+    if (!prevId) return null;
+    this.juice.releaseButton(prevId, { bounce: true });
+
+    const pad = 18;
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const b = this.hitBoxes[i];
+      if (b.id === prevId && x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) {
+        if (b.onClick) b.onClick();
+        return prevId;
+      }
+    }
+    return null;
+  }
+
+  cancelActivePress() {
+    if (this.activePressId) {
+      this.juice.releaseButton(this.activePressId, { bounce: false });
+      this.activePressId = null;
+    }
+  }
+
+  updateJuice(dt) {
+    this.juice.update(dt);
+    // Keep coin display tightly synced with real storage when no coin flight is in progress
+    if (this.juice.coins.length === 0 && !this.juice.hasActiveAnimation()) {
+      const realCoins = storage.state.coins || 0;
+      if (this.juice.displayCoins !== realCoins || this.juice.targetCoins !== realCoins) {
+        this.juice.setCoinsImmediate(realCoins);
+      }
+    }
+  }
+
+  hasActiveJuice() {
+    return this.juice.hasActiveAnimation();
+  }
+
+  // Fire 50ms staggered Bezier coin burst from a button or point into the live top coin pill!
+  // Assumes `amount` has ALREADY been added to storage.state.coins.
+  spawnCoinRewardFromButton(btnId, amount, count = 14) {
+    if (!amount || amount <= 0) return;
+    const rect = this.lastButtonRects.get(btnId);
+    const fromX = rect ? rect.x + rect.w / 2 : this.width / 2;
+    const fromY = rect ? rect.y + rect.h / 2 : this.height * 0.72;
+    this.spawnCoinRewardFromPoint(fromX, fromY, amount, count);
+  }
+
+  spawnCoinRewardFromPoint(fromX, fromY, amount, count = 14) {
+    if (!amount || amount <= 0) return;
+    const realCoins = storage.state.coins || 0;
+    const preBalance = Math.max(0, realCoins - amount);
+    // Only reset preBalance if no earlier flight is already animating upward toward realCoins
+    if (this.juice.coins.length === 0) {
+      this.juice.displayCoins = preBalance;
+      this.juice.targetCoins = preBalance;
+    } else {
+      this.juice.targetCoins = Math.max(this.juice.displayCoins, realCoins - amount);
+    }
+    this.juice.spawnCoinBurst({
+      fromX,
+      fromY,
+      amount,
+      count,
+      startDelay: 0.05,
+      stagger: 0.018,
+      flightDuration: 0.145,
+    });
+  }
+
+  drawJuiceOverlay() {
+    this.juice.renderOverlay(this.ctx);
   }
 
   showToast(text, duration = 2.0) {
@@ -181,27 +285,45 @@ export class UIRenderer {
     return true;
   }
 
-  // Crisp 16-bit pixel coin pill (replaces washed-out gray system coin emoji)
+  // Crisp 16-bit pixel coin pill with 1.2x impact pop, golden flash & rolling counter
   drawCoinPill(x, y, w, h, coins) {
     const ctx = this.ctx;
-    this.drawPixelPanel(x, y, w, h, { fill: PIXEL_PALETTE.cream, shadow: 2, variant: 'dialog' });
-    const coinImg = assetLoader.getImage('px_coin');
     const iconS = Math.min(20, h - 12);
     const ix = Math.round(x + 9);
     const iy = Math.round(y + (h - iconS) / 2);
+    this.juice.setCoinPillAnchor(ix + iconS / 2, iy + iconS / 2);
+
+    const flash = this.juice.coinPillFlash || 0;
+    this.drawPixelPanel(x, y, w, h, {
+      fill: flash > 0.2 ? PIXEL_PALETTE.goldLight : PIXEL_PALETTE.cream,
+      accent: flash > 0.2 ? PIXEL_PALETTE.gold : null,
+      shadow: 2,
+      variant: 'dialog',
+    });
+
+    const coinImg = assetLoader.getImage('px_coin');
+    const popScale = this.juice.coinPillScale || 1;
     ctx.save();
+    ctx.translate(Math.round(ix + iconS / 2), Math.round(iy + iconS / 2));
+    ctx.scale(popScale, popScale);
     ctx.imageSmoothingEnabled = false;
     if (coinImg) {
-      ctx.drawImage(coinImg, ix, iy, iconS, iconS);
+      ctx.drawImage(coinImg, -iconS / 2, -iconS / 2, iconS, iconS);
     } else {
       ctx.fillStyle = PIXEL_PALETTE.goldBright;
-      ctx.fillRect(ix + 2, iy + 2, iconS - 4, iconS - 4);
+      ctx.fillRect(-iconS / 2 + 2, -iconS / 2 + 2, iconS - 4, iconS - 4);
     }
-    ctx.fillStyle = PIXEL_PALETTE.ink;
+    ctx.restore();
+
+    const showVal = (this.juice.coins.length > 0 || this.juice.displayCoins !== this.juice.targetCoins)
+      ? Math.round(this.juice.displayCoins)
+      : coins;
+    ctx.save();
+    ctx.fillStyle = flash > 0.35 ? PIXEL_PALETTE.woodLight : PIXEL_PALETTE.ink;
     ctx.font = '900 14.5px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${coins}`, ix + iconS + 6, y + h / 2 + 0.5);
+    ctx.fillText(`${showVal}`, ix + iconS + 6, y + h / 2 + 0.5);
     ctx.restore();
   }
 
@@ -478,6 +600,9 @@ export class UIRenderer {
     glow = null,
     disabled = false,
     variant = 'auto',
+    breatheHz = 0,
+    breatheAmp = 0.02,
+    urgentGlow = false,
     onClick = null,
   }) {
     const ctx = this.ctx;
@@ -485,8 +610,27 @@ export class UIRenderer {
     const ry = Math.round(y);
     const rw = Math.round(w);
     const rh = Math.round(h);
+    if (id) {
+      this.lastButtonRects.set(id, { x: rx, y: ry, w: rw, h: rh });
+    }
+
+    const juiceScale = (!disabled && id)
+      ? this.juice.getButtonScale(id, { breatheHz, breatheAmp })
+      : 1;
 
     ctx.save();
+    if (Math.abs(juiceScale - 1) > 0.001) {
+      const cx = rx + rw / 2;
+      const cy = ry + rh / 2;
+      ctx.translate(cx, cy);
+      ctx.scale(juiceScale, juiceScale);
+      ctx.translate(-cx, -cy);
+    }
+    if (urgentGlow && !disabled) {
+      const hz = breatheHz || 2.0;
+      const pulse = 0.35 + 0.48 * (0.5 + 0.5 * Math.sin(this.juice.time * Math.PI * 2 * hz));
+      this.strokeRoundRect(rx - 3, ry - 3, rw + 6, rh + 6, 8, `rgba(250, 204, 21, ${pulse.toFixed(2)})`, 3.5);
+    }
     const isTransparent = typeof bg === 'string' && bg.indexOf(', 0)') !== -1;
     const spriteSpec = this.resolveButtonSprite(bg, disabled, variant);
     const btnImg = spriteSpec ? assetLoader.getImage(spriteSpec.key) : null;

@@ -1,6 +1,6 @@
 import { weappEnv } from './libs/weapp-three-adapter';
 import { ECONOMY_CONFIG, GAME_STATES, SCREENS } from './config/game-config';
-import { getLevelById } from './config/levels';
+import { getLevelById, TOTAL_LEVELS } from './config/levels';
 import { storage } from './core/storage';
 import { assetLoader } from './core/asset-loader';
 import { audioManager } from './core/audio-manager';
@@ -28,6 +28,7 @@ import { ShopView } from './ui/shop-view';
 import { EventCodexView } from './ui/codex-view';
 import { CheckinView, grantCheckinGrandBonus, grantCheckinReward } from './ui/checkin-view';
 import { ModalsView } from './ui/modals-view';
+import { JuiceLabView } from './ui/juice-lab-view';
 
 export class GameApp {
   constructor() {
@@ -46,6 +47,7 @@ export class GameApp {
     this.codexView = new EventCodexView();
     this.checkinView = new CheckinView();
     this.modalsView = new ModalsView();
+    this.juiceLabView = new JuiceLabView();
 
     this.paused = false;
     this.lastFrameTs = Date.now();
@@ -59,6 +61,7 @@ export class GameApp {
     this.lastRunnerState = null;
     this.hadToast = false;
     this.hadMockAd = false;
+    this.hadJuice = false;
 
     // Cache actions once instead of allocating ~40 closures every frame
     this.actions = this.buildActions();
@@ -82,6 +85,7 @@ export class GameApp {
       },
       onRuntimeError: () => {
         this.runner.controller.reset();
+        this.ui.cancelActivePress();
         this.shopView.onTouchEnd();
         this.lotteryView.onTouchEnd();
       },
@@ -174,11 +178,26 @@ export class GameApp {
         return;
       }
 
-      // Let active UI hitboxes handle taps first (HUD pills, modals, mock ad)
-      const hitId = this.ui.handleTap(x, y);
-      if (hitId) {
+      // In UI Juice Lab, route touchStart directly for real 0ms -8% press squish!
+      if (this.screen === SCREENS.JUICE_LAB && !adManager.isShowingMock() && !this.modalsView.isOpen()) {
+        if (this.juiceLabView.onTouchStart(x, y, this.ui)) {
+          this.requestUIRedraw();
+        }
+        return;
+      }
+
+      // Let active UI hitboxes handle taps with 0ms -8% press squish (immediate dispatch during fast driving HUD!)
+      const isDrivingHud =
+        this.screen === SCREENS.GAME &&
+        this.runner.state === GAME_STATES.PLAYING &&
+        !adManager.isShowingMock() &&
+        !this.modalsView.isOpen();
+      const pressRes = this.ui.handleTouchStart(x, y, { immediate: isDrivingHud });
+      if (pressRes) {
         this.requestUIRedraw();
-        audioManager.playSfx('click', 0.65);
+        if (pressRes.fired) {
+          audioManager.playSfx('click', 0.65);
+        }
         return;
       }
       if (adManager.isShowingMock() || this.modalsView.isOpen()) return;
@@ -223,6 +242,21 @@ export class GameApp {
     const onEnd = (e) => {
       const touch = e.changedTouches && e.changedTouches[0];
       if (!touch) return;
+      if (this.screen === SCREENS.JUICE_LAB) {
+        if (this.juiceLabView.onTouchEnd(touch.clientX, touch.clientY, this.ui)) {
+          this.requestUIRedraw();
+        }
+        return;
+      }
+      // Dispatch 0ms-squished button release spring bounce & onClick
+      if (this.ui.activePressId) {
+        const clickedId = this.ui.handleTouchEnd(touch.clientX, touch.clientY);
+        this.requestUIRedraw();
+        if (clickedId) {
+          audioManager.playSfx('click', 0.65);
+        }
+        return;
+      }
       if (this.screen === SCREENS.LOTTERY && this.lotteryView.onTouchEnd()) {
         this.requestUIRedraw();
         return;
@@ -332,6 +366,8 @@ export class GameApp {
       onStartLevel: (levelId) => this.startLevel(levelId),
       onOpenLevels: () => {
         this.screen = SCREENS.LEVELS;
+        const maxPage = Math.max(0, Math.ceil(TOTAL_LEVELS / 5) - 1);
+        this.homeView.levelPage = Math.min(maxPage, Math.floor(Math.max(0, storage.state.unlockedLevel - 1) / 5));
         assetLoader.preloadGroup('icons');
         this.requestUIRedraw();
       },
@@ -357,6 +393,12 @@ export class GameApp {
         this.requestUIRedraw();
       },
       onOpenLottery: () => this.openLottery(),
+      onOpenJuiceLab: () => {
+        this.screen = SCREENS.JUICE_LAB;
+        this.juiceLabView.enter();
+        assetLoader.preloadGroup('icons');
+        this.requestUIRedraw();
+      },
       onBackHome: () => this.goHome(),
 
       // Gameplay HUD actions
@@ -389,7 +431,7 @@ export class GameApp {
 
       // Result actions
       onReplay: () => this.startLevel(this.runner.level.levelId),
-      onNextLevel: () => this.startLevel(Math.min(20, this.runner.level.levelId + 1)),
+      onNextLevel: () => this.startLevel(Math.min(TOTAL_LEVELS, this.runner.level.levelId + 1)),
       onShare: () => {
         // Render 1 fresh frame synchronously before snapshot since preserveDrawingBuffer is false
         this.world.render({ mode: 'GAME', shakeX: 0, shakeY: 0 });
@@ -409,11 +451,23 @@ export class GameApp {
           this.handleAdOutcome(res, () => {
             const msg = this.runner.applySettlementAdReward();
             if (msg) {
-              audioManager.playSfx('win_normal', 0.8);
+              if (mode.mode === 'double_coins') {
+                const bonus = mode.bonusCoins || this.runner.baseEarnedCoins || this.runner.earnedCoins || 0;
+                this.ui.spawnCoinRewardFromButton('res_video_ad', bonus, 18);
+              } else {
+                audioManager.playSfx('win_normal', 0.8);
+              }
               this.ui.showToast(msg, 2.2);
             }
           });
         });
+      },
+      onClaimChest: () => {
+        const res = storage.claimChestMilestone();
+        if (!res.claimed) return;
+        this.ui.spawnCoinRewardFromButton('res_claim_chest', res.coins, 16);
+        this.ui.showToast(`开启幸运补给箱：获得 +${res.coins} 金币！`, 2.2);
+        this.requestUIRedraw();
       },
 
       // 3x3 Slot Machine actions
@@ -579,14 +633,22 @@ export class GameApp {
             this.handleAdOutcome(res, () => {
               const msg = grantCheckinReward(reward, 2);
               storage.markCheckinClaimed(reward.day, false);
-              audioManager.playSfx('win_normal', 0.85);
+              if (reward.type === 'coins') {
+                this.ui.spawnCoinRewardFromPoint(weappEnv.screenWidth / 2, weappEnv.screenHeight * 0.72, reward.amount * 2, 16);
+              } else {
+                audioManager.playSfx('win_normal', 0.85);
+              }
               this.ui.showToast(`双倍领取成功：${msg}`, 2.2);
             });
           });
         } else {
           const msg = grantCheckinReward(reward, 1);
           storage.markCheckinClaimed(reward.day, false);
-          audioManager.playSfx('win_normal', 0.8);
+          if (reward.type === 'coins') {
+            this.ui.spawnCoinRewardFromPoint(weappEnv.screenWidth / 2, weappEnv.screenHeight * 0.72, reward.amount, 14);
+          } else {
+            audioManager.playSfx('win_normal', 0.8);
+          }
           this.ui.showToast(`签到成功：${msg}`, 2.0);
         }
       },
@@ -616,7 +678,11 @@ export class GameApp {
           this.handleAdOutcome(res, () => {
             const msg = grantCheckinReward(reward, 1);
             storage.markCheckinClaimed(reward.day, true);
-            audioManager.playSfx('win_normal', 0.85);
+            if (reward.type === 'coins') {
+              this.ui.spawnCoinRewardFromPoint(weappEnv.screenWidth / 2, weappEnv.screenHeight * 0.56, reward.amount, 14);
+            } else {
+              audioManager.playSfx('win_normal', 0.85);
+            }
             this.ui.showToast(`补签成功：${msg}`, 2.0);
           });
         });
@@ -634,14 +700,17 @@ export class GameApp {
 
     adManager.update(dt);
     this.ui.updateToast(dt);
+    this.ui.updateJuice(dt);
 
     const hasToast = Boolean(this.ui.toast);
     const hasMockAd = adManager.isShowingMock();
-    if (hasToast || this.hadToast || hasMockAd || this.hadMockAd) {
+    const hasJuice = this.ui.hasActiveJuice();
+    if (hasToast || this.hadToast || hasMockAd || this.hadMockAd || hasJuice || this.hadJuice) {
       this.uiDirty = true;
     }
     this.hadToast = hasToast;
     this.hadMockAd = hasMockAd;
+    this.hadJuice = hasJuice;
 
     if (this.modalsView.isOpen()) return;
 
@@ -650,11 +719,31 @@ export class GameApp {
     } else if (this.screen === SCREENS.GAME) {
       this.runner.update(dt);
       if (this.runner.state !== this.lastRunnerState) {
+        const prevState = this.lastRunnerState;
         this.lastRunnerState = this.runner.state;
         this.uiDirty = true;
+        // Fire 150ms Bezier coin flight upon entering Result screen!
+        if (prevState !== GAME_STATES.RESULT && this.runner.state === GAME_STATES.RESULT && this.runner.earnedCoins > 0) {
+          this.ui.spawnCoinRewardFromPoint(
+            weappEnv.screenWidth / 2,
+            weappEnv.screenHeight * 0.42,
+            this.runner.earnedCoins,
+            this.runner.earnedCoins >= 100 ? 16 : 12
+          );
+        }
       }
     } else if (this.screen === SCREENS.LOTTERY) {
       this.lotteryView.update(dt, this.lowPerfMode);
+      if (this.lotteryView.pendingCoinBurstAmount > 0) {
+        const amt = this.lotteryView.pendingCoinBurstAmount;
+        this.lotteryView.pendingCoinBurstAmount = 0;
+        this.ui.spawnCoinRewardFromPoint(
+          weappEnv.screenWidth / 2,
+          weappEnv.screenHeight * 0.44,
+          amt,
+          amt >= 180 ? 18 : 14
+        );
+      }
       if (this.lotteryView.isShowing3DShowcase()) {
         this.world.updateShowcase(dt, this.lotteryView.time);
       }
@@ -674,11 +763,14 @@ export class GameApp {
       if (this.codexView.isPreviewing()) {
         this.world.updateTrailPreview(dt, this.codexView.getPreviewDriveParams());
       }
+    } else if (this.screen === SCREENS.JUICE_LAB) {
+      this.juiceLabView.update(dt);
     }
   }
 
   getUIThrottleInterval() {
-    if (this.modalsView.isOpen()) return Infinity; // Purely event-driven
+    if (this.ui.hasActiveJuice()) return 0; // 60fps during button squish, Bezier coin flight & 1.2x pill pop
+    if (this.modalsView.isOpen()) return Infinity; // Purely event-driven when idle
     if (this.screen === SCREENS.LEVELS || this.screen === SCREENS.SHOP || this.screen === SCREENS.CHECKIN) {
       return Infinity; // Static UI pages & 3D preview overlays: 0fps idle UI while 3D renders at 60fps
     }
@@ -689,7 +781,7 @@ export class GameApp {
       return Infinity;
     }
     if (this.screen === SCREENS.HOME) {
-      return this.lowPerfMode ? 0.1 : 0.064; // ~15fps UI animation while 3D orbits at 60fps
+      return this.lowPerfMode ? 0.08 : 0.033; // Smooth 30fps inviting CTA breathing while 3D orbits at 60fps
     }
     if (this.screen === SCREENS.GAME) {
       if (this.runner.state === GAME_STATES.RESULT) {
@@ -698,7 +790,7 @@ export class GameApp {
           !this.runner.resultTauntDismissed &&
           this.runner.stateTime < 2.45
         );
-        return slamming ? 0 : Infinity; // 60fps during slam impact, then 0fps idle
+        return slamming ? 0 : 0.033; // 60fps during slam, smooth 30fps for Zeigarnik 1Hz/2Hz CTA breathing light
       }
       if (this.runner.state === GAME_STATES.PLAYING) {
         if (
@@ -714,6 +806,9 @@ export class GameApp {
         return 0; // 60fps for punchy 3-2-1-GO! arcade countdown slam & sparks
       }
       return 0.066; // ~15fps for TRANSITION_OUT
+    }
+    if (this.screen === SCREENS.JUICE_LAB) {
+      return 0; // Full 60fps in UI Juice Lab for 0ms squish, 2Hz breathing light & 150ms Bezier coin flight
     }
     if (this.screen === SCREENS.LOTTERY) {
       return this.lotteryView.phase === 'IDLE' ? 0.05 : 0; // 20fps idle marquee, 60fps spinning & reveal
@@ -775,10 +870,13 @@ export class GameApp {
         this.codexView.render(this.ui, actions);
       } else if (this.screen === SCREENS.CHECKIN) {
         this.checkinView.render(this.ui, actions);
+      } else if (this.screen === SCREENS.JUICE_LAB) {
+        this.juiceLabView.render(this.ui, actions);
       }
 
-      // Modals & Mock Ad render strictly above base screen & intercept all underlying touches
+      // Modals, Flying Coins Juice Overlay & Mock Ad render strictly above base screen
       this.modalsView.render(this.ui, actions);
+      this.ui.drawJuiceOverlay();
       this.ui.drawToast();
       this.ui.drawMockAdOverlay(adManager);
 

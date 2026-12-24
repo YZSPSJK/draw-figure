@@ -446,6 +446,7 @@ export class LotteryView {
 
     if (slot.type === 'coins') {
       storage.addCoins(slot.amount);
+      this.pendingCoinBurstAmount = slot.amount;
       this.wonOutcomeText = `获得 ${slot.amount} 金币`;
     } else if (slot.type === 'item') {
       storage.addItem(slot.itemId, slot.amount);
@@ -466,8 +467,10 @@ export class LotteryView {
         this.wonOutcomeText = `永久解锁限定载具「${v.name}」！`;
       } else {
         this.wonIsDuplicate = true;
-        storage.addCoins(slot.duplicateCoins || 200);
-        this.wonOutcomeText = `已拥有「${v.name}」，折算 ${slot.duplicateCoins || 200} 金币`;
+        const dup = slot.duplicateCoins || 200;
+        storage.addCoins(dup);
+        this.pendingCoinBurstAmount = dup;
+        this.wonOutcomeText = `已拥有「${v.name}」，折算 ${dup} 金币`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('vehicle', slot.vehicleId);
@@ -479,8 +482,10 @@ export class LotteryView {
         this.wonOutcomeText = `永久解锁限定车辙「${t.name}」！`;
       } else {
         this.wonIsDuplicate = true;
-        storage.addCoins(slot.duplicateCoins || 180);
-        this.wonOutcomeText = `已拥有「${t.name}」，折算 ${slot.duplicateCoins || 180} 金币`;
+        const dup = slot.duplicateCoins || 180;
+        storage.addCoins(dup);
+        this.pendingCoinBurstAmount = dup;
+        this.wonOutcomeText = `已拥有「${t.name}」，折算 ${dup} 金币`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('trail', slot.trailId);
@@ -492,8 +497,10 @@ export class LotteryView {
         this.wonOutcomeText = `永久解锁限定拖尾「${vfx.name}」！`;
       } else {
         this.wonIsDuplicate = true;
-        storage.addCoins(slot.duplicateCoins || 160);
-        this.wonOutcomeText = `已拥有「${vfx.name}」，折算 ${slot.duplicateCoins || 160} 金币`;
+        const dup = slot.duplicateCoins || 160;
+        storage.addCoins(dup);
+        this.pendingCoinBurstAmount = dup;
+        this.wonOutcomeText = `已拥有「${vfx.name}」，折算 ${dup} 金币`;
       }
       if (this.worldSceneRef) {
         this.worldSceneRef.setShowcaseItem('vfx', slot.vfxId);
@@ -722,15 +729,15 @@ export class LotteryView {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 25px sans-serif';
+    ctx.font = '900 22px sans-serif';
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 6;
     ctx.fillStyle = P.ink;
-    ctx.fillText('★ 复古幸运拉杆机 ★', w / 2 + 2, titleY + 3);
+    ctx.fillText('★ 跑了个圈 · 幸运拉杆机 ★', w / 2 + 2, titleY + 3, w - 24);
     ctx.strokeStyle = P.ink;
-    ctx.strokeText('★ 复古幸运拉杆机 ★', w / 2, titleY);
+    ctx.strokeText('★ 跑了个圈 · 幸运拉杆机 ★', w / 2, titleY, w - 24);
     ctx.fillStyle = P.goldBright;
-    ctx.fillText('★ 复古幸运拉杆机 ★', w / 2, titleY);
+    ctx.fillText('★ 跑了个圈 · 幸运拉杆机 ★', w / 2, titleY, w - 24);
     ctx.restore();
 
     // === 3. 3x3 RETRO SLOT CABINET + RIGHT PULL LEVER ===

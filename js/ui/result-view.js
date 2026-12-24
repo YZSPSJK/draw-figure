@@ -1,6 +1,9 @@
 import { getTrailById, getVfxById } from '../config/assets-catalog';
+import { TOTAL_LEVELS } from '../config/levels';
 import { assetLoader } from '../core/asset-loader';
+import { storage } from '../core/storage';
 import { renderTauntSlam } from './taunt-slam';
+import { UIJuiceEngine } from './ui-juice';
 import { PIXEL_PALETTE as P } from './ui-renderer';
 
 export class ResultView {
@@ -14,9 +17,22 @@ export class ResultView {
     const topY = (ui.safeTop || 44) + 38;
     const safeBot = ui.safeBottom || 16;
 
-    // === 1. FLOATING RETRO PIXEL SCORE HEADER (cleanly below WeChat capsule) ===
-    const cardW = Math.min(324, w - 28);
+    // === 1. FLOATING RETRO PIXEL SCORE HEADER + LIVE 1.2x POPPING COIN PILL (100% clear of WeChat capsule!) ===
+    const cardW = Math.min(334, w - 24);
     const cardX = (w - cardW) / 2;
+    const tagY = Math.max(12, topY - 34);
+    const tagW = Math.min(156, Math.max(132, w - 228));
+    ui.drawPixelPanel(cardX, tagY, tagW, 28, { fill: P.cream, shadow: 2, bevel: false, variant: 'dialog' });
+    ctx.fillStyle = P.ink;
+    ctx.font = '900 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`跑了个圈 · 第${runner.level.levelId}关 结算`, cardX + tagW / 2, tagY + 14, tagW - 10);
+
+    // Live animated coin pill cleanly beside tag (ends <= 278px, well left of WeChat top-right capsule!)
+    const coinPillW = 98;
+    ui.drawCoinPill(cardX + tagW + 6, tagY, coinPillW, 28, storage.state.coins);
+
     ui.drawPixelPanel(cardX, topY, cardW, 74, {
       fill: P.cream,
       shadow: 4,
@@ -49,11 +65,86 @@ export class ResultView {
       runner.stateTime < 2.35
     );
 
-    // === 2. COMPACT FLOATING RETRO PARCHMENT SETTLEMENT CARD AT BOTTOM ===
-    const panelH = 164;
+    // === 2. COMPACT FLOATING RETRO PARCHMENT SETTLEMENT CARD AT BOTTOM (THUMB HOT ZONE) ===
+    const chest = storage.getChestMilestone();
+    const zeig = UIJuiceEngine.getZeigarnikState(chest.pct);
+
+    const panelH = 178;
     const panelY = h - safeBot - panelH - 6;
     const panelX = 14;
     const panelW = w - 28;
+    let stackTopY = panelY;
+
+    // 2A. Zeigarnik 3-Run Lucky Supply Chest Progress Bar (92% anchor -> 2Hz CTA pulse; 100% -> tap to burst +120 coins!)
+    const chestH = chest.ready ? 40 : 34;
+    const chestY = stackTopY - chestH - 7;
+    stackTopY = chestY;
+    if (chest.ready) {
+      ui.drawButton({
+        id: 'res_claim_chest',
+        x: panelX,
+        y: chestY,
+        w: panelW,
+        h: chestH,
+        label: `幸运补给箱已满！点开领 +${chest.rewardCoins} 金币`,
+        bg: P.green,
+        bgEnd: P.greenDark,
+        textColor: '#FFFFFF',
+        glow: true,
+        breatheHz: 1.8,
+        breatheAmp: 0.026,
+        urgentGlow: true,
+        fontSize: 13.5,
+        onClick: () => actions.onClaimChest && actions.onClaimChest(),
+      });
+    } else {
+      ui.drawPixelPanel(panelX, chestY, panelW, chestH, {
+        fill: zeig.isHot ? P.goldLight : P.cream,
+        accent: zeig.isHot ? P.gold : null,
+        shadow: 2,
+        variant: zeig.isHot ? 'gold' : 'dialog',
+      });
+      const barPad = 10;
+      ui.drawPixelProgressBar(panelX + barPad, chestY + 6, panelW - barPad * 2, chestH - 12, chest.pct, 'xp');
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = P.ink;
+      ctx.font = '900 11.5px sans-serif';
+      const pctNum = Math.round(chest.pct * 100);
+      const chestText = zeig.isHot
+        ? `${pctNum}% · 再跑 1 局开幸运补给箱 (+${chest.rewardCoins}币)！`
+        : `${pctNum}% · 幸运补给箱进度 (${chest.count}/${chest.max}局)`;
+      ctx.fillText(chestText, w / 2, chestY + chestH / 2 + 0.5, panelW - 28);
+      ctx.restore();
+    }
+
+    // 2B. Optional Star-Gated Temporary Bounty Outcome Ribbon cleanly above chest strip
+    if (runner.pendingBounty && runner.pendingBounty.resultText) {
+      const b = runner.pendingBounty;
+      const bH = 36;
+      const bY = stackTopY - bH - 7;
+      ui.drawPixelPanel(panelX, bY, panelW, bH, {
+        fill: b.claimed ? P.goldLight : P.cream,
+        accent: b.claimed ? P.gold : P.red,
+        shadow: 3,
+        variant: b.claimed ? 'gold' : 'dialog',
+      });
+      const bImg = b.iconKey ? assetLoader.getImage(b.iconKey) : null;
+      if (bImg) {
+        ctx.drawImage(bImg, panelX + 10, bY + 6, 24, 24);
+      }
+      ctx.textAlign = bImg ? 'left' : 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = b.claimed ? P.greenDark : P.redDark;
+      ctx.font = '900 11.5px sans-serif';
+      ctx.fillText(
+        b.resultText,
+        bImg ? panelX + 40 : w / 2,
+        bY + bH / 2 + 0.5,
+        panelW - (bImg ? 52 : 20)
+      );
+    }
 
     ui.drawPixelPanel(panelX, panelY, panelW, panelH, {
       fill: P.cream,
@@ -95,69 +186,81 @@ export class ResultView {
       ctx.fillText(infoText, w / 2, infoY);
     }
 
-    // Single Mutually-Exclusive Rewarded Ad Slot
+    // Single Mutually-Exclusive Rewarded Ad Slot (Tall 52px hot-zone monetization CTA)
     const adMode = runner.getSettlementAdMode();
-    const adY = panelY + 41;
+    const adY = panelY + 40;
     const isTrialExt = adMode.mode === 'trial_extend';
     ui.drawButton({
       id: 'res_video_ad',
       x: panelX + 12,
       y: adY,
       w: panelW - 24,
-      h: 48,
+      h: 52,
       label: adMode.claimed ? '奖励已领取' : adMode.label,
       bg: isTrialExt ? P.red : P.orange,
       textColor: '#FFFFFF',
       glow: true,
-      fontSize: 14.5,
+      fontSize: 15,
       disabled: adMode.claimed,
       onClick: () => actions.onWatchSettlementAd(),
     });
 
-    // Action Row
-    const rowY = adY + 58;
+    // Asymmetric Right-Thumb Action Row:
+    // Left 2 compact secondary buttons (42px tall) + Right Giant Primary CTA (56px tall, ~54% width = ~1.85x area!)
+    // Primary CTA pulses at 2.0Hz when chest progress is in the 90%–94% Zeigarnik sweet spot!
+    const rowY = adY + 62;
     const gap = 8;
-    const btnW = (panelW - 24 - gap * 2) / 3;
-    const hasNext = res.passed && runner.level.levelId < 20;
-
-    ui.drawButton({
-      id: 'res_replay',
-      x: panelX + 12,
-      y: rowY,
-      w: btnW,
-      h: 44,
-      label: '再来一圈',
-      bg: P.creamAlt,
-      textColor: P.ink,
-      fontSize: 13.5,
-      onClick: () => actions.onReplay(),
-    });
-
-    ui.drawButton({
-      id: 'res_next',
-      x: panelX + 12 + btnW + gap,
-      y: rowY,
-      w: btnW,
-      h: 44,
-      label: hasNext ? '下一关 ▶' : '首页',
-      bg: hasNext ? P.sky : P.creamDark,
-      bgEnd: hasNext ? P.blue : null,
-      textColor: hasNext ? '#FFFFFF' : P.ink,
-      fontSize: 13.5,
-      onClick: () => (hasNext ? actions.onNextLevel() : actions.onBackHome()),
-    });
+    const innerW = panelW - 24;
+    const secW = Math.round(innerW * 0.21);
+    const mainW = innerW - secW * 2 - gap * 2;
+    const hasNext = res.passed && runner.level.levelId < TOTAL_LEVELS;
 
     ui.drawButton({
       id: 'res_share',
-      x: panelX + 12 + (btnW + gap) * 2,
-      y: rowY,
-      w: btnW,
-      h: 44,
-      label: '炫耀挑战',
+      x: panelX + 12,
+      y: rowY + 10,
+      w: secW,
+      h: 42,
+      label: '炫耀',
       bg: P.green,
       bgEnd: P.greenDark,
-      fontSize: 13.5,
+      textColor: '#FFFFFF',
+      fontSize: 12.5,
       onClick: () => actions.onShare(),
+    });
+
+    ui.drawButton({
+      id: hasNext ? 'res_replay' : 'res_home',
+      x: panelX + 12 + secW + gap,
+      y: rowY + 10,
+      w: secW,
+      h: 42,
+      label: hasNext ? '重来' : '首页',
+      bg: P.creamAlt,
+      textColor: P.ink,
+      fontSize: 12.5,
+      onClick: () => (hasNext ? actions.onReplay() : actions.onBackHome()),
+    });
+
+    const primaryLabel = hasNext ? '下一关 ▶' : '再来一圈 ▶';
+    const primarySub = zeig.isHot ? '差1局开幸运箱!' : (hasNext ? `挑战第 ${runner.level.levelId + 1} 关` : '再冲一次高分');
+    ui.drawButton({
+      id: hasNext ? 'res_next' : 'res_replay_main',
+      x: panelX + 12 + (secW + gap) * 2,
+      y: rowY,
+      w: mainW,
+      h: 56,
+      label: primaryLabel,
+      sublabel: primarySub,
+      bg: P.sky,
+      bgEnd: P.blue,
+      textColor: '#FFFFFF',
+      glow: true,
+      breatheHz: zeig.breatheHz,
+      breatheAmp: zeig.breatheAmp,
+      urgentGlow: zeig.isHot,
+      fontSize: 16,
+      onClick: () => (hasNext ? actions.onNextLevel() : actions.onReplay()),
     });
 
     // === 3. RETRO PIXEL ARCADE IN-YOUR-FACE SLAM OVERLAY ===

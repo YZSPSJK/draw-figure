@@ -164,12 +164,12 @@ export class CheckinView {
 
     ui.drawPixelBackdrop();
 
-    // Top-left back button + cycle & makeup counter pill
+    // Top-left back button + live 1.2x popping coin pill + compact cycle/makeup badge
     ui.drawButton({
       id: 'chk_back',
-      x: 16,
+      x: 14,
       y: safeTop,
-      w: 72,
+      w: 68,
       h: 34,
       label: '← 首页',
       bg: P.cream,
@@ -178,12 +178,14 @@ export class CheckinView {
       onClick: () => actions.onBackHome(),
     });
 
-    ui.drawPixelPanel(96, safeTop, 134, 34, { fill: P.cream, shadow: 2, variant: 'dialog' });
+    ui.drawCoinPill(88, safeTop, 104, 34, storage.state.coins);
+
+    ui.drawPixelPanel(198, safeTop, 84, 34, { fill: P.cream, shadow: 2, variant: 'dialog' });
     ctx.fillStyle = P.ink;
-    ctx.font = '800 12px sans-serif';
+    ctx.font = '800 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`第${st.round}轮 · 补签${st.makeupRemaining}/${st.makeupLimit}`, 163, safeTop + 17);
+    ctx.fillText(`第${st.round}轮 补${st.makeupRemaining}/${st.makeupLimit}`, 240, safeTop + 17);
 
     // Floating stroked retro pixel title
     ctx.save();
@@ -193,11 +195,11 @@ export class CheckinView {
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 5;
     ctx.fillStyle = P.ink;
-    ctx.fillText('7 日签到豪礼', w / 2 + 2, safeTop + 53);
+    ctx.fillText('跑了个圈 · 7 日签到豪礼', w / 2 + 2, safeTop + 53);
     ctx.strokeStyle = P.ink;
-    ctx.strokeText('7 日签到豪礼', w / 2, safeTop + 51);
+    ctx.strokeText('跑了个圈 · 7 日签到豪礼', w / 2, safeTop + 51);
     ctx.fillStyle = '#FEF08A';
-    ctx.fillText('7 日签到豪礼', w / 2, safeTop + 51);
+    ctx.fillText('跑了个圈 · 7 日签到豪礼', w / 2, safeTop + 51);
     ctx.restore();
 
     // === TOP CUMULATIVE 7/7 FULL-ATTENDANCE GRAND PRIZE BANNER (sets clear player expectation!) ===

@@ -70,9 +70,21 @@ function initWeappAdapter() {
     removeEventListener: noop,
   };
 
-  if (typeof GameGlobal.document === 'undefined') {
+  if (typeof GameGlobal.document === 'undefined' || !GameGlobal.document) {
     GameGlobal.document = fakeDoc;
   }
+  const activeDoc = GameGlobal.document;
+  try {
+    if (typeof activeDoc.createElement !== 'function') {
+      activeDoc.createElement = (tag) => fakeDoc.createElement(tag);
+    }
+    if (typeof activeDoc.createElementNS !== 'function') {
+      activeDoc.createElementNS = (_ns, tag) => fakeDoc.createElement(tag);
+    }
+    if (!activeDoc.body) activeDoc.body = fakeDoc.body;
+    if (typeof activeDoc.addEventListener !== 'function') activeDoc.addEventListener = noop;
+    if (typeof activeDoc.removeEventListener !== 'function') activeDoc.removeEventListener = noop;
+  } catch (e) {}
   if (typeof GameGlobal.window === 'undefined') {
     GameGlobal.window = GameGlobal;
   }
@@ -82,7 +94,7 @@ function initWeappAdapter() {
   win.devicePixelRatio = pixelRatio;
   if (!win.addEventListener) win.addEventListener = noop;
   if (!win.removeEventListener) win.removeEventListener = noop;
-  if (!win.document) win.document = fakeDoc;
+  if (!win.document) win.document = activeDoc;
   if (!win.navigator) {
     win.navigator = { userAgent: 'WeChatMiniGame', platform: 'WeChat' };
   }
@@ -106,7 +118,13 @@ function initWeappAdapter() {
   // Expose top-level globals for Three.js UMD bundle
   if (typeof globalThis !== 'undefined') {
     if (!globalThis.window) globalThis.window = win;
-    if (!globalThis.document) globalThis.document = fakeDoc;
+    if (!globalThis.document) {
+      globalThis.document = activeDoc;
+    } else if (typeof globalThis.document.createElementNS !== 'function') {
+      try {
+        globalThis.document.createElementNS = (_ns, tag) => fakeDoc.createElement(tag);
+      } catch (e) {}
+    }
     if (!globalThis.self) globalThis.self = win;
   }
 

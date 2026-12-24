@@ -16,7 +16,8 @@ export function drawCadpaAgeBadge(ctx, x, y, w, h) {
     const dy = y + (h - dh) / 2;
     ctx.save();
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(img, dx, dy, dw, dh);
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
     ctx.restore();
     return true;
   }

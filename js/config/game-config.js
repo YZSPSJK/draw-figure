@@ -19,6 +19,7 @@ export const SCREENS = {
   SHOP: 'SHOP',
   CHECKIN: 'CHECKIN',
   CODEX: 'CODEX',
+  JUICE_LAB: 'JUICE_LAB',
 };
 
 export const PHYSICS = {

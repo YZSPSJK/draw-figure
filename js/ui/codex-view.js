@@ -15,7 +15,7 @@ function buildCodexEntries() {
       desc: e.desc,
       icon: e.icon,
       iconKey: e.iconKey,
-      isGold: e.id === 'ssr_permanent',
+      isGold: e.id === 'ssr_permanent' || e.id === 'star_jackpot',
       previewKind: 'event',
     }));
 
@@ -287,11 +287,11 @@ export class EventCodexView {
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 5;
     ctx.fillStyle = P.ink;
-    ctx.fillText('奇遇事件图鉴', w / 2 + 2, safeTop + 56);
+    ctx.fillText('跑了个圈 · 奇遇事件图鉴', w / 2 + 2, safeTop + 56);
     ctx.strokeStyle = P.ink;
-    ctx.strokeText('奇遇事件图鉴', w / 2, safeTop + 54);
+    ctx.strokeText('跑了个圈 · 奇遇事件图鉴', w / 2, safeTop + 54);
     ctx.fillStyle = '#FEF08A';
-    ctx.fillText('奇遇事件图鉴', w / 2, safeTop + 54);
+    ctx.fillText('跑了个圈 · 奇遇事件图鉴', w / 2, safeTop + 54);
     ctx.restore();
 
     // 3 category tabs: 奖励道具 | 惩罚道具 | 体验卡

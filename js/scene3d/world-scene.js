@@ -6,6 +6,8 @@ import { createVehicleMesh } from './vehicles';
 import { createLandmark } from './landmarks';
 import { HorizonGuideTrack, DynamicTrailRibbon } from './trails';
 import { MysteryBoxManager } from './mystery-boxes';
+import { AdventureHazardManager } from './hazards';
+import { BlackHoleManager } from './blackholes';
 
 function disposeObjectTree(obj) {
   if (!obj) return;
@@ -78,11 +80,11 @@ export class WorldScene {
     this.scene = new THREE.Scene();
     this.skyColor = new THREE.Color('#F5DEB3');
     this.scene.background = this.skyColor;
-    this.fog = new THREE.Fog('#F5DEB3', 680, 980);
+    this.fog = new THREE.Fog('#F5DEB3', 1400, 2200);
     this.scene.fog = this.fog;
 
     this.topViewportHeight = screenHeight;
-    this.camera = new THREE.PerspectiveCamera(52, screenWidth / screenHeight, 0.2, 1100);
+    this.camera = new THREE.PerspectiveCamera(52, screenWidth / screenHeight, 0.2, 2400);
 
     // Lighting
     const hemi = new THREE.HemisphereLight('#FFFBEB', '#D97706', 0.95);
@@ -91,16 +93,16 @@ export class WorldScene {
     sun.position.set(22, 42, 18);
     this.scene.add(sun);
 
-    // Infinite open sandy desert ground (AI seamless desert sand texture with procedural fallback)
+    // Infinite open sandy desert ground (expanded to 2400x2400 for 3x Mega Maps!)
     const fallbackSandTex = createSandTexture();
-    const groundGeo = new THREE.PlaneGeometry(900, 900);
+    const groundGeo = new THREE.PlaneGeometry(2400, 2400);
     const groundMat = new THREE.MeshLambertMaterial({
       color: '#F3D9A8',
       map: fallbackSandTex || null,
     });
     assetLoader.getTexture('env_sand', {
-      repeatX: 90,
-      repeatY: 90,
+      repeatX: 240,
+      repeatY: 240,
       onReady: (tex) => {
         groundMat.map = tex;
         groundMat.color.set('#FFFFFF');
@@ -126,6 +128,12 @@ export class WorldScene {
 
     this.mysteryBoxes = new MysteryBoxManager();
     this.scene.add(this.mysteryBoxes.group);
+
+    this.hazards = new AdventureHazardManager();
+    this.scene.add(this.hazards.group);
+
+    this.blackHoles = new BlackHoleManager();
+    this.scene.add(this.blackHoles.group);
 
     // Translucent 3D protective shield dome/ring around player vehicle when Shield item is active
     this.shieldAura = new THREE.Group();
@@ -222,10 +230,31 @@ export class WorldScene {
 
   attachUICanvas(uiCanvas) {
     this.uiTexture = new THREE.CanvasTexture(uiCanvas);
+    // Use raw ShaderMaterial passthrough with default NoColorSpace:
+    // 1) Avoids WebGL1 CPU sRGBToLinear (which calls document.createElementNS & stalls mobile frames)
+    // 2) Outputs bit-exact sRGB Canvas2D pixels with zero double-gamma washout on WebGL1 & WebGL2
     this.uiTexture.minFilter = THREE.LinearFilter;
     this.uiTexture.magFilter = THREE.LinearFilter;
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.uiTexture,
+    this.uiTexture.generateMipmaps = false;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: this.uiTexture },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          gl_FragColor = texture2D(uMap, vUv);
+        }
+      `,
       transparent: true,
       depthTest: false,
       depthWrite: false,
@@ -302,7 +331,7 @@ export class WorldScene {
     }
   }
 
-  loadLevel(level, { vehicleId, trailId, vfxId = 'vfx_dust', wideWheel = false, ghostPoints = null }) {
+  loadLevel(level, { vehicleId, trailId, vfxId = 'vfx_dust', wideWheel = false, ghostPoints = null, stage = null }) {
     // Clear and dispose old level meshes to prevent WebGL memory leaks across sessions
     while (this.levelGroup.children.length > 0) {
       const child = this.levelGroup.children[0];
@@ -311,42 +340,51 @@ export class WorldScene {
     }
     this.landmarkUpdaters = [];
 
+    const active = stage || level;
+    const activePoints = active.points;
+    const activeStart = active.startPoint;
+    const activeEnd = active.endPoint;
+    const activeHeading = active.startHeading;
+    const activeClosed = active.closed;
+    const activeLandmarks = active.landmarksPool || [];
+
     // Ground checkerboard misalignment (groundTilt)
     this.ground.rotation.z = ((level.difficulty.groundTilt || 0) * Math.PI) / 180;
 
-    // Target standard curve (Forza Horizon 5 style spaced directional chevron track)
-    this.targetRibbon = new HorizonGuideTrack(level.points, {
-      stride: 1.62,
-      width: 1.65,
-      blockLength: 1.02,
+    // Target standard curve (scales chevron size cleanly on progressive & 2-3x Mega Maps!)
+    const mapVisScale = Math.min(1.9, Math.sqrt(Math.max(1, level.mapScale || 1)));
+    this.targetRibbon = new HorizonGuideTrack(activePoints, {
+      stride: 1.62 * mapVisScale,
+      width: 1.65 * mapVisScale,
+      blockLength: 1.02 * mapVisScale,
       y: 0.09,
       opacity: 0.96,
     });
     this.levelGroup.add(this.targetRibbon.mesh);
 
     // Level 1 first-30% illuminated onboarding guide track (visible while driving first 30%!)
-    if (level.levelId === 1 && level.points && level.points.length >= 4) {
+    if (level.levelId === 1 && activePoints && activePoints.length >= 4) {
       let totalLen = 0;
       const cum = [0];
-      for (let i = 1; i < level.points.length; i++) {
+      for (let i = 1; i < activePoints.length; i++) {
         totalLen += Math.hypot(
-          level.points[i].x - level.points[i - 1].x,
-          level.points[i].z - level.points[i - 1].z
+          activePoints[i].x - activePoints[i - 1].x,
+          activePoints[i].z - activePoints[i - 1].z
         );
         cum.push(totalLen);
       }
       const cutoff = totalLen * 0.30;
-      const introPts = [level.points[0]];
-      for (let i = 1; i < level.points.length; i++) {
+      const introPts = [activePoints[0]];
+      for (let i = 1; i < activePoints.length; i++) {
         if (cum[i] <= cutoff) {
-          introPts.push(level.points[i]);
+          introPts.push(activePoints[i]);
         } else {
           const prevL = cum[i - 1];
           const seg = Math.max(1e-4, cum[i] - prevL);
           const f = Math.max(0, Math.min(1, (cutoff - prevL) / seg));
           introPts.push({
-            x: level.points[i - 1].x + (level.points[i].x - level.points[i - 1].x) * f,
-            z: level.points[i - 1].z + (level.points[i].z - level.points[i - 1].z) * f,
+            x: activePoints[i - 1].x + (activePoints[i].x - activePoints[i - 1].x) * f,
+            z: activePoints[i - 1].z + (activePoints[i].z - activePoints[i - 1].z) * f,
           });
           break;
         }
@@ -380,8 +418,9 @@ export class WorldScene {
       this.ghostRibbon = null;
     }
 
-    // Green 6 o'clock start beacon decal (textured sci-fi ring with smooth spin & pulse)
-    const startGeo = new THREE.PlaneGeometry(4.4, 4.4);
+    // Green 6 o'clock start beacon decal (scales cleanly for high-altitude Mega Map visibility)
+    const beaconSize = 4.4 * mapVisScale;
+    const startGeo = new THREE.PlaneGeometry(beaconSize, beaconSize);
     startGeo.rotateX(-Math.PI / 2);
     const startMat = new THREE.MeshBasicMaterial({
       color: '#FFFFFF',
@@ -392,7 +431,7 @@ export class WorldScene {
       depthWrite: false,
     });
     const startMesh = new THREE.Mesh(startGeo, startMat);
-    startMesh.position.set(level.startPoint.x, 0.16, level.startPoint.z);
+    startMesh.position.set(activeStart.x, 0.16, activeStart.z);
     startMesh.renderOrder = 5;
     const startTex = assetLoader.getTexture('world_start_beacon', {
       onReady: (tex) => {
@@ -407,8 +446,8 @@ export class WorldScene {
     this.levelGroup.add(this.startRing);
 
     // Golden end beacon decal for open curves
-    if (!level.closed) {
-      const endGeo = new THREE.PlaneGeometry(4.2, 4.2);
+    if (!activeClosed) {
+      const endGeo = new THREE.PlaneGeometry(4.2 * mapVisScale, 4.2 * mapVisScale);
       endGeo.rotateX(-Math.PI / 2);
       const endMat = new THREE.MeshBasicMaterial({
         color: '#FFFFFF',
@@ -419,7 +458,7 @@ export class WorldScene {
         depthWrite: false,
       });
       const endMesh = new THREE.Mesh(endGeo, endMat);
-      endMesh.position.set(level.endPoint.x, 0.16, level.endPoint.z);
+      endMesh.position.set(activeEnd.x, 0.16, activeEnd.z);
       endMesh.renderOrder = 5;
       const endTex = assetLoader.getTexture('world_end_beacon', {
         onReady: (tex) => {
@@ -437,27 +476,31 @@ export class WorldScene {
     }
 
     // Desert landmarks
-    for (const lm of level.landmarksPool) {
+    for (const lm of activeLandmarks) {
       const built = createLandmark(lm);
       this.levelGroup.add(built.mesh);
       if (built.update) this.landmarkUpdaters.push(built.update);
     }
 
-    // Floating Mario-Kart-style "?" Mystery Boxes along track
-    this.mysteryBoxes.spawnForLevel(level);
+    // Floating Mario-Kart-style "?" Mystery Boxes (5-10s cadence + off-route offset)
+    this.mysteryBoxes.spawnForLevel(level, activePoints, activeLandmarks);
+
+    // Adventure proximity-triggered voxel hazards & Black Hole gravity vortices
+    this.hazards.spawnForLevel(level);
+    this.blackHoles.spawnForLevel(level);
 
     // Vehicle & player trail
     this.setVehicle(vehicleId);
-    this.vehicleMesh.position.set(level.startPoint.x, 0, level.startPoint.z);
-    this.vehicleMesh.rotation.set(0, level.startHeading, 0);
+    this.vehicleMesh.position.set(activeStart.x, 0, activeStart.z);
+    this.vehicleMesh.rotation.set(0, activeHeading, 0);
 
     const trailWidth = wideWheel ? 1.26 : 1.04;
     this.playerTrail.setTrailStyle(trailId, trailWidth, vfxId);
     this.playerTrail.reset();
-    this.playerTrail.pushPoint(level.startPoint.x, level.startPoint.z, 0, level.startHeading, true);
+    this.playerTrail.pushPoint(activeStart.x, activeStart.z, 0, activeHeading, true);
 
     // Snap camera to top-down overview
-    this.setCameraTopDown(level, 1);
+    this.setCameraTopDown(active, 1);
     this.setFogOpen();
   }
 
@@ -515,7 +558,7 @@ export class WorldScene {
     // Generous outer framing margin + guaranteed >= 1.38x wider than initial preview
     const hNeedX = (halfW * 1.48) / Math.max(0.22, hTan);
     const hNeedZ = (halfH * 1.95) / Math.max(0.35, vTan);
-    const height = Math.min(640, Math.max(previewPose.pos.y * 1.38, hNeedX, hNeedZ));
+    const height = Math.min(1450, Math.max(previewPose.pos.y * 1.38, hNeedX, hNeedZ));
 
     return {
       pos: new THREE.Vector3(cx, height, cz + height * 0.04),
@@ -584,13 +627,13 @@ export class WorldScene {
   }
 
   setFogOpen() {
-    this.fog.near = 680;
-    this.fog.far = 980;
+    this.fog.near = 1400;
+    this.fog.far = 2200;
   }
 
   setFogLerp(targetNear, targetFar, t) {
-    this.fog.near = THREE.MathUtils.lerp(680, targetNear, t);
-    this.fog.far = THREE.MathUtils.lerp(980, targetFar, t);
+    this.fog.near = THREE.MathUtils.lerp(1400, targetNear, t);
+    this.fog.far = THREE.MathUtils.lerp(2200, targetFar, t);
   }
 
   setTargetVisibleOpacity(opacity) {
@@ -619,6 +662,7 @@ export class WorldScene {
     if (paused) return;
     for (const fn of this.landmarkUpdaters) fn(dt);
     this.mysteryBoxes.update(dt, nowSec);
+    this.blackHoles.updateVisuals(dt, nowSec);
     if (this.startRing) {
       this.startRing.rotation.y += dt * 0.65;
       const pulse = 1 + 0.06 * Math.sin(nowSec * 3.8);
@@ -678,6 +722,7 @@ export class WorldScene {
       this.endRing.rotation.y -= dt * 0.85;
     }
     this.mysteryBoxes.update(dt, this.homeOrbitAngle * 3.5);
+    this.blackHoles.updateVisuals(dt, this.homeOrbitAngle * 3.5);
     if (this.shieldAura) this.shieldAura.visible = false;
     for (const fn of this.landmarkUpdaters) fn(dt);
     if (this.vehicleMesh && this.vehicleMesh.userData.updateAnim) {

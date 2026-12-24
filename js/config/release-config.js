@@ -51,8 +51,8 @@ export function buildFilingFooterLine() {
     RELEASE_CONFIG.softCopyrightNo,
     RELEASE_CONFIG.icpFilingNo,
   ].filter(Boolean);
-  if (parts.length > 0) return parts.join(' · ');
-  return `版本 ${RELEASE_CONFIG.version} · 休闲益智 · 不含充值付费与陌生人社交`;
+  if (parts.length > 0) return `《${RELEASE_CONFIG.appName}》 · ${parts.join(' · ')}`;
+  return `《${RELEASE_CONFIG.appName}》 · 版本 ${RELEASE_CONFIG.version} · 休闲益智 · 不含充值付费与陌生人社交`;
 }
 
 export function isWeChatReleaseEnv() {

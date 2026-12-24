@@ -1,4 +1,4 @@
-import { LEVELS } from '../config/levels';
+import { LEVEL_MODES, LEVELS, TOTAL_LEVELS } from '../config/levels';
 import { RELEASE_CONFIG, buildFilingFooterLine } from '../config/release-config';
 import { assetLoader } from '../core/asset-loader';
 import { storage } from '../core/storage';
@@ -9,7 +9,7 @@ import { PIXEL_PALETTE as P } from './ui-renderer';
 export class HomeView {
   constructor() {
     this.time = 0;
-    this.levelPage = 0; // 0..3 (4 chapters of 5 levels)
+    this.levelPage = 0; // 0..9 (10 chapters of 5 levels = 50 levels)
   }
 
   renderHome(ui, actions, dt) {
@@ -27,22 +27,22 @@ export class HomeView {
     ctx.fillStyle = botGrad;
     ctx.fillRect(0, h * 0.52, w, h * 0.48);
 
-    // Top Status Bar: Official CADPA 8+ Badge + Crisp Pixel Coin Pill + Settings
+    // Top Status Bar: Official CADPA 8+ Badge (>= 1/10 screen short edge per T/CADPA 1-2021) + Coin Pill + Settings
     const topY = ui.safeTop || 44;
     const badgeX = 14;
     const badgeY = topY;
-    const badgeW = 38;
-    const badgeH = 48;
+    const badgeW = 46;
+    const badgeH = 58;
     drawCadpaAgeBadge(ctx, badgeX, badgeY, badgeW, badgeH);
     ui.registerHit('home_age', badgeX - 4, badgeY - 4, badgeW + 8, badgeH + 8, () => actions.onOpenAgeAdvisory());
 
-    const barY = topY + 7;
-    ui.drawCoinPill(60, barY, 108, 34, storage.state.coins);
+    const barY = topY + 12;
+    ui.drawCoinPill(68, barY, 108, 34, storage.state.coins);
 
     // Settings button (clean text — avoids broken gear emoji on WeChat Canvas)
     ui.drawButton({
       id: 'home_settings',
-      x: 174,
+      x: 182,
       y: barY,
       w: 52,
       h: 34,
@@ -54,7 +54,7 @@ export class HomeView {
     });
 
     // Title Banner (AI art logo + crisp pixel subtitle ribbon)
-    const titleY = Math.max(topY + 74, h * 0.17);
+    const titleY = Math.max(topY + 86, h * 0.175);
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -66,6 +66,14 @@ export class HomeView {
       const drawH = Math.min(118, drawW * ratio);
       const finalW = drawH / ratio;
       ctx.drawImage(logoImg, (w - finalW) / 2, titleY - drawH / 2 - 4, finalW, drawH);
+      // Clean OCR-friendly pixel parchment ribbon beneath the stylized logo
+      const tagW = 204;
+      const tagH = 26;
+      const tagY = titleY + drawH / 2 + 2;
+      ui.drawPixelPanel((w - tagW) / 2, tagY, tagW, tagH, { fill: P.cream, shadow: 2, bevel: false, variant: 'dialog' });
+      ctx.fillStyle = P.ink;
+      ctx.font = '900 12px sans-serif';
+      ctx.fillText('跑了个圈 · 复古像素盲开挑战', w / 2, tagY + tagH / 2 + 0.5);
     } else {
       ctx.font = '900 38px sans-serif';
       ctx.lineJoin = 'miter';
@@ -85,31 +93,33 @@ export class HomeView {
     const cardW = Math.min(324, w - 32);
     const cardH = 82;
     const cardX = (w - cardW) / 2;
-    const cardY = h - safeBot - 294;
+    const cardY = h - safeBot - 304;
     this.renderHomeSlotBanner(ui, cardX, cardY, cardW, cardH, freeLeft, actions);
 
-    // === MAIN START CTA ===
+    // === MAIN START CTA (Thumb Hot Zone: 64px tall = 1.45x bottom nav height, 1Hz inviting pulse) ===
     const curLevel = storage.state.unlockedLevel;
     const btnW = cardW;
     const btnX = cardX;
-    const startY = h - safeBot - 200;
+    const startY = h - safeBot - 210;
     ui.drawButton({
       id: 'home_start',
       x: btnX,
       y: startY,
       w: btnW,
-      h: 56,
+      h: 64,
       label: `开始盲开 · 第 ${curLevel} 关`,
       sublabel: LEVELS[curLevel - 1] ? LEVELS[curLevel - 1].name : '经典大圆',
       bg: '#F97316',
       bgEnd: '#C2410C',
       border: '#FED7AA',
       glow: true,
-      fontSize: 18,
+      breatheHz: 1.0,
+      breatheAmp: 0.015,
+      fontSize: 19,
       onClick: () => actions.onStartLevel(curLevel),
     });
 
-    // === BOTTOM 4 NAV BUTTONS (选关 | 车库商店 | 奇遇图鉴 | 7日签到) ===
+    // === BOTTOM 4 NAV BUTTONS (Thumb Anatomy Order: Low-freq left -> High-freq Garage Shop on Right-Thumb Hot Slot!) ===
     const navY = h - safeBot - 134;
     const gap = 6;
     const subW = (btnW - gap * 3) / 4;
@@ -117,60 +127,60 @@ export class HomeView {
     const codexProg = getCodexProgress();
 
     ui.drawButton({
-      id: 'home_levels',
+      id: 'home_checkin',
       x: btnX,
       y: navY,
       w: subW,
-      h: 48,
-      label: '选关',
-      sublabel: `${curLevel}/20`,
-      bg: P.cream,
-      textColor: P.ink,
-      fontSize: 13,
-      onClick: () => actions.onOpenLevels(),
-    });
-
-    ui.drawButton({
-      id: 'home_shop',
-      x: btnX + (subW + gap),
-      y: navY,
-      w: subW,
-      h: 48,
-      label: '车库商店',
-      sublabel: '载具/特效',
-      bg: P.cream,
-      textColor: P.ink,
-      fontSize: 12.5,
-      onClick: () => actions.onOpenShop(),
-    });
-
-    ui.drawButton({
-      id: 'home_codex',
-      x: btnX + (subW + gap) * 2,
-      y: navY,
-      w: subW,
-      h: 48,
-      label: '奇遇图鉴',
-      sublabel: `${codexProg.unlocked}/${codexProg.total}`,
-      bg: P.cream,
-      textColor: P.ink,
-      fontSize: 12.5,
-      onClick: () => actions.onOpenCodex(),
-    });
-
-    ui.drawButton({
-      id: 'home_checkin',
-      x: btnX + (subW + gap) * 3,
-      y: navY,
-      w: subW,
-      h: 48,
+      h: 44,
       label: '7日签到',
       sublabel: canCheckin ? '可领奖!' : '已签到',
       bg: canCheckin ? P.green : P.cream,
       border: canCheckin ? '#86EFAC' : P.ink,
       textColor: canCheckin ? '#FFFFFF' : P.ink,
-      fontSize: 12.5,
+      fontSize: 12,
       onClick: () => actions.onOpenCheckin(),
+    });
+
+    ui.drawButton({
+      id: 'home_codex',
+      x: btnX + (subW + gap),
+      y: navY,
+      w: subW,
+      h: 44,
+      label: '奇遇图鉴',
+      sublabel: `${codexProg.unlocked}/${codexProg.total}`,
+      bg: P.cream,
+      textColor: P.ink,
+      fontSize: 12,
+      onClick: () => actions.onOpenCodex(),
+    });
+
+    ui.drawButton({
+      id: 'home_levels',
+      x: btnX + (subW + gap) * 2,
+      y: navY,
+      w: subW,
+      h: 44,
+      label: '选关',
+      sublabel: `${curLevel}/${TOTAL_LEVELS}`,
+      bg: P.cream,
+      textColor: P.ink,
+      fontSize: 12.5,
+      onClick: () => actions.onOpenLevels(),
+    });
+
+    ui.drawButton({
+      id: 'home_shop',
+      x: btnX + (subW + gap) * 3,
+      y: navY,
+      w: subW,
+      h: 44,
+      label: '车库商店',
+      sublabel: '载具/特效',
+      bg: P.cream,
+      textColor: P.ink,
+      fontSize: 12,
+      onClick: () => actions.onOpenShop(),
     });
 
     // === WECHAT REVIEW COMPLIANCE FOOTER (Health Notice + Filing/Version + Clickable Privacy Policy) ===
@@ -437,50 +447,66 @@ export class HomeView {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 20px sans-serif';
+    ctx.font = '900 19px sans-serif';
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 5;
+    const headerLabel = `跑了个圈 · 全部关卡 (${TOTAL_LEVELS}关)`;
     ctx.fillStyle = P.ink;
-    ctx.fillText('全部关卡 (20关)', w / 2 + 2, safeTop + 56);
+    ctx.fillText(headerLabel, w / 2 + 2, safeTop + 52);
     ctx.strokeStyle = P.ink;
-    ctx.strokeText('全部关卡 (20关)', w / 2, safeTop + 54);
+    ctx.strokeText(headerLabel, w / 2, safeTop + 50);
     ctx.fillStyle = '#FEF08A';
-    ctx.fillText('全部关卡 (20关)', w / 2, safeTop + 54);
+    ctx.fillText(headerLabel, w / 2, safeTop + 50);
     ctx.restore();
 
-    // Chapter tabs (4 chapters)
-    const tabY = safeTop + 78;
-    const chapters = ['第一章', '第二章', '第三章', '第四章'];
+    // 10 Chapter tabs arranged in 2 compact rows x 5 pills (1-5 .. 46-50)
+    const totalPages = Math.max(1, Math.ceil(LEVELS.length / 5));
+    this.levelPage = Math.max(0, Math.min(totalPages - 1, this.levelPage));
+    const tabY = safeTop + 72;
     const pad = 16;
-    const gap = 8;
-    const tabW = (w - pad * 2 - gap * 3) / 4;
-    for (let i = 0; i < 4; i++) {
+    const gapX = 6;
+    const gapY = 6;
+    const cols = 5;
+    const tabW = (w - pad * 2 - gapX * (cols - 1)) / cols;
+    const tabH = 28;
+    const unlocked = storage.state.unlockedLevel;
+
+    for (let i = 0; i < totalPages; i++) {
+      const row = Math.floor(i / cols);
+      const col = i % cols;
       const active = this.levelPage === i;
+      const firstId = i * 5 + 1;
+      const lastId = Math.min(TOTAL_LEVELS, firstId + 4);
+      const chapterUnlocked = firstId <= unlocked;
       ui.drawButton({
         id: `lvl_tab_${i}`,
-        x: pad + i * (tabW + gap),
-        y: tabY,
+        x: pad + col * (tabW + gapX),
+        y: tabY + row * (tabH + gapY),
         w: tabW,
-        h: 36,
-        label: chapters[i],
-        bg: active ? P.orange : P.cream,
+        h: tabH,
+        label: `${firstId}-${lastId}`,
+        bg: active ? P.orange : (chapterUnlocked ? P.cream : P.creamDark),
         border: active ? '#FED7AA' : P.ink,
-        textColor: active ? '#FFFFFF' : P.ink,
-        fontSize: 13,
+        textColor: active ? '#FFFFFF' : (chapterUnlocked ? P.ink : P.inkMuted),
+        fontSize: 11.5,
         onClick: () => { this.levelPage = i; },
       });
     }
 
     const startIdx = this.levelPage * 5;
     const chapterLevels = LEVELS.slice(startIdx, startIdx + 5);
+    const tabsBottom = tabY + Math.ceil(totalPages / cols) * tabH + (Math.ceil(totalPages / cols) - 1) * gapY;
     ctx.fillStyle = P.inkSoft;
-    ctx.font = '800 13px sans-serif';
+    ctx.font = '800 12.5px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`▶ ${chapterLevels[0].chapter}`, 18, tabY + 54);
+    ctx.fillText(`▶ ${chapterLevels[0].chapter}`, 18, tabsBottom + 16);
 
-    const unlocked = storage.state.unlockedLevel;
-    let y = tabY + 72;
-    const rowH = 74;
+    const safeBot = ui.safeBottom || 14;
+    let y = tabsBottom + 30;
+    const availH = Math.max(330, ui.height - safeBot - y - 6);
+    const cardGap = 8;
+    const rowH = Math.max(58, Math.min(72, Math.floor((availH - cardGap * 4) / 5)));
+
     for (const lvl of chapterLevels) {
       const isLocked = lvl.levelId > unlocked;
       const bestScore = storage.state.bestScores[lvl.levelId] || 0;
@@ -490,7 +516,7 @@ export class HomeView {
 
       ui.drawPixelPanel(cardX, y, cardW, rowH, {
         fill: isLocked ? P.creamDark : P.cream,
-        accent: !isLocked && stars >= 3 ? P.gold : null,
+        accent: !isLocked && stars >= 3 ? P.gold : (lvl.mode === 'mega' && !isLocked ? '#0F766E' : null),
         shadow: isLocked ? 2 : 4,
         variant: !isLocked && stars >= 3 ? 'gold' : 'window',
       });
@@ -498,31 +524,57 @@ export class HomeView {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = isLocked ? P.inkMuted : P.ink;
-      ctx.font = '900 15.5px sans-serif';
-      ctx.fillText(`第 ${lvl.levelId} 关 · ${lvl.name}`, cardX + 16, y + 26);
+      ctx.font = '900 14.5px sans-serif';
+      const titleText = `第 ${lvl.levelId} 关 · ${lvl.name}`;
+      const titleMaxW = cardW - 166;
+      ctx.fillText(titleText, cardX + 14, y + Math.round(rowH * 0.34), titleMaxW);
 
+      const modeMeta = LEVEL_MODES[lvl.mode];
+      if (modeMeta && modeMeta.label) {
+        const titleW = Math.min(ctx.measureText(titleText).width, titleMaxW);
+        const tagX = cardX + 20 + titleW;
+        const tagW = modeMeta.label.length >= 4 ? 56 : 44;
+        const tagH = 18;
+        const tagY = y + Math.round(rowH * 0.34) - tagH / 2;
+        if (tagX + tagW < cardX + cardW - 88) {
+          ctx.fillStyle = isLocked ? P.creamAlt : modeMeta.bg;
+          ctx.fillRect(tagX, tagY, tagW, tagH);
+          ctx.strokeStyle = P.ink;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(tagX, tagY, tagW, tagH);
+          ctx.fillStyle = isLocked ? P.inkMuted : modeMeta.color;
+          ctx.font = '900 9.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(modeMeta.label, tagX + tagW / 2, tagY + tagH / 2 + 0.5);
+          ctx.textAlign = 'left';
+        }
+      }
+
+      const scaleLabel = lvl.mode === 'mega'
+        ? ` · ${lvl.mapScale.toFixed(1)}×巨图`
+        : ((lvl.mapScale || 1) >= 1.25 ? ` · 地图${lvl.mapScale.toFixed(1)}×` : '');
       const starStr = isLocked
-        ? '通过前一关解锁'
-        : `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  最高 ${bestScore} 分`;
+        ? `通过前一关解锁${scaleLabel}`
+        : `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}  最高 ${bestScore} 分${scaleLabel}`;
       ctx.fillStyle = isLocked ? P.inkMuted : (stars > 0 ? P.woodLight : P.inkSoft);
-      ctx.font = '700 12.5px sans-serif';
-      ctx.fillText(starStr, cardX + 16, y + 51);
+      ctx.font = '700 12px sans-serif';
+      ctx.fillText(starStr, cardX + 14, y + Math.round(rowH * 0.72), cardW - 104);
 
       if (!isLocked) {
         ui.drawButton({
           id: `lvl_play_${lvl.levelId}`,
-          x: cardX + cardW - 14 - 72,
-          y: y + 20,
-          w: 72,
+          x: cardX + cardW - 12 - 70,
+          y: y + Math.round((rowH - 34) / 2),
+          w: 70,
           h: 34,
           label: '挑战',
-          bg: P.sky,
-          bgEnd: P.blue,
-          fontSize: 13.5,
+          bg: lvl.mode === 'mega' ? '#0F766E' : P.sky,
+          bgEnd: lvl.mode === 'mega' ? '#115E59' : P.blue,
+          fontSize: 13,
           onClick: () => actions.onStartLevel(lvl.levelId),
         });
       }
-      y += rowH + 11;
+      y += rowH + cardGap;
     }
   }
 }

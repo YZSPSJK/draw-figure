@@ -118,11 +118,11 @@ export class ShopView {
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 5;
     ctx.fillStyle = P.ink;
-    ctx.fillText('复古像素车库商店', w / 2 + 2, safeTop + 56);
+    ctx.fillText('跑了个圈 · 车库商店', w / 2 + 2, safeTop + 56);
     ctx.strokeStyle = P.ink;
-    ctx.strokeText('复古像素车库商店', w / 2, safeTop + 54);
+    ctx.strokeText('跑了个圈 · 车库商店', w / 2, safeTop + 54);
     ctx.fillStyle = '#FEF08A';
-    ctx.fillText('复古像素车库商店', w / 2, safeTop + 54);
+    ctx.fillText('跑了个圈 · 车库商店', w / 2, safeTop + 54);
     ctx.restore();
 
     // 4 independent retro pixel tabs
@@ -616,9 +616,9 @@ export class ShopView {
     ctx.lineJoin = 'miter';
     ctx.lineWidth = 5;
     ctx.strokeStyle = P.ink;
-    ctx.strokeText(v.name, w / 2, safeTop + 62);
+    ctx.strokeText(`跑了个圈 · ${v.name}`, w / 2, safeTop + 62);
     ctx.fillStyle = isLottery ? P.goldBright : P.cream;
-    ctx.fillText(v.name, w / 2, safeTop + 62);
+    ctx.fillText(`跑了个圈 · ${v.name}`, w / 2, safeTop + 62);
 
     // Drag-360 interactive cue pill
     ui.drawPixelPanel(w / 2 - 104, safeTop + 82, 208, 26, { fill: P.cream, shadow: 2, bevel: false });

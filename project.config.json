@@ -53,6 +53,8 @@
       { "type": "glob", "value": "assets_src/**" },
       { "type": "folder", "value": "asserts" },
       { "type": "glob", "value": "asserts/**" },
+      { "type": "folder", "value": "docs" },
+      { "type": "glob", "value": "docs/**" },
       { "type": "suffix", "value": ".md" }
     ],
     "include": []
