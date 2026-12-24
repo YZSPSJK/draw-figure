@@ -1,0 +1,16 @@
+{
+  "appid": "tt8877feca175c87c121",
+  "compileType": "game",
+  "projectname": "跑了个圈",
+  "setting": {
+    "es6": false,
+    "minified": false,
+    "postcss": false,
+    "urlCheck": false
+  },
+  "xBusinessConfig": {
+    "customDetailEntryButton": {
+      "enabled": true
+    }
+  }
+}

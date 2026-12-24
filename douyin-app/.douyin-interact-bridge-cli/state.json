@@ -1,0 +1,14 @@
+{
+ "task_id": "7722800885281655594",
+ "app_id": "tt8877feca175c87c121",
+ "last_upload": {
+  "platform": "mobile",
+  "version": "0.0.2",
+  "package_uri": "tos-cn-i-bgurc648h6/bf43de5b88c64d728cda5dbc6ab6c222.zip",
+  "package_path": "/Users/sjk/workspace/sjk/game/draw-figure/douyin-app/.douyin-interact-bridge-cli/uploads/douyin-interact-bridge-3506527033.zip",
+  "package_sha256": "516cce363cf4773c148b0872adbed870efcae09a2d1a26f8e5e4b8be2a817210",
+  "code_sha256": "f9a89a8f668daa78ba998c1b4795964fab3b028e8f1f3429f545ad9e0d5c4f3a",
+  "language_policy_version": 1,
+  "at": "2026-12-24T13:10:27Z"
+ }
+}
